@@ -46,6 +46,29 @@ class EVTXFileHandler(FileSystemEventHandler):
         self.process_callback = process_callback
         self.processing = set()  # Track files currently being processed
     
+    @staticmethod
+    def _wait_until_stable(path: str, checks: int = 3, interval: float = 1.0) -> None:
+        last = -1
+        stable = 0
+        for _ in range(60):
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                size = -1
+            stable = stable + 1 if size == last and size >= 0 else 0
+            if stable >= checks - 1:
+                return
+            last = size
+            time.sleep(interval)
+
+    def on_moved(self, event):
+        """Files renamed/moved into the folder are processed like new files."""
+        if not event.is_directory:
+            class _E:  # minimal shim so on_created can be reused
+                is_directory = False
+                src_path = event.dest_path
+            self.on_created(_E)
+
     def on_created(self, event):
         """Triggered when a new file or directory is created in the watch path.
 
@@ -72,9 +95,8 @@ class EVTXFileHandler(FileSystemEventHandler):
         # Mark as processing
         self.processing.add(event.src_path)
         
-        # Wait for file to be fully written (2 seconds)
-        logger.info(f"Waiting 2 seconds for file to be fully written...")
-        time.sleep(2)
+        # Wait until the file size stops changing (large files copy slowly)
+        self._wait_until_stable(event.src_path)
         
         # Process the file
         try:
@@ -105,29 +127,35 @@ def process_file_wrapper(evtx_path: str, db_path: str, rules_folder: str):
     logger.info(f"Processing file: {evtx_path}")
     
     try:
-        from detect import process_evtx_file, process_generic_log_file
-        
+        import scanner
         db.init_db(db_path)
-        
-        ext = evtx_path.lower().split('.')[-1]
-        
-        if ext == 'evtx':
-            stats = process_evtx_file(evtx_path, db_path=db_path, rules_folder=rules_folder)
-        else:
-            stats = process_generic_log_file(evtx_path, db_path=db_path, rules_folder=rules_folder, file_type=ext)
-        
+        stats = scanner.process_one_file(evtx_path, db_path, rules_folder)
+        if stats.get('skipped'):
+            logger.info(f"- {os.path.basename(evtx_path)} unchanged since last scan, skipped")
+            return
+
         logger.info(f"✓ Processed {stats['total_events']} events, generated {stats['alerts_generated']} alerts")
         
-        # Run correlation after file processing
+        # Backfill ATT&CK tactics and correlate related alerts after each file
         if stats['alerts_generated'] > 0:
-            correlation.run_correlation_cycle(db_path)
+            scanner.finalize(db_path, rules_folder)
         
     except Exception as e:
         logger.error(f"Error during processing: {str(e)}")
         raise
 
 
-def start_watcher(watch_dir: str, db_path: str, rules_folder: str):
+def _configured_watch_dir(db_path: str, fixed: bool):
+    """Folder chosen in the web UI; None when the folder was forced on the command line."""
+    if fixed:
+        return None
+    try:
+        return (db.get_setting('watch_dir', '', db_path) or '').strip() or str(config.MONITORED_LOGS_DIR)
+    except Exception:
+        return None
+
+
+def start_watcher(watch_dir: str, db_path: str, rules_folder: str, fixed: bool = False):
     """Starts the real-time file system watcher.
 
     Args:
@@ -135,6 +163,8 @@ def start_watcher(watch_dir: str, db_path: str, rules_folder: str):
         db_path: Path to the database for alert storage.
         rules_folder: Path to the Sigma rules library.
     """
+    if not fixed:
+        watch_dir = _configured_watch_dir(db_path, False) or watch_dir
     # Create watch directory if it doesn't exist
     Path(watch_dir).mkdir(parents=True, exist_ok=True)
     
@@ -147,7 +177,7 @@ def start_watcher(watch_dir: str, db_path: str, rules_folder: str):
     
     # Create observer
     observer = Observer()
-    observer.schedule(event_handler, watch_dir, recursive=False)
+    observer.schedule(event_handler, watch_dir, recursive=True)
     
     # Start Syslog server if enabled
     if config.SYSLOG_ENABLED:
@@ -164,9 +194,22 @@ def start_watcher(watch_dir: str, db_path: str, rules_folder: str):
     # Start observer
     observer.start()
     
+    current = os.path.abspath(watch_dir)
     try:
         while True:
-            time.sleep(1)
+            time.sleep(2)
+            # Folder can be changed from the web UI (Settings > General): follow it live.
+            wanted = _configured_watch_dir(db_path, fixed)
+            if wanted and os.path.abspath(wanted) != current:
+                try:
+                    Path(wanted).mkdir(parents=True, exist_ok=True)
+                    observer.unschedule_all()
+                    observer.schedule(event_handler, wanted, recursive=True)
+                    current = os.path.abspath(wanted)
+                    logger.info(f"📁 Now watching: {current}")
+                except Exception as e:
+                    logger.error(f"Cannot switch watch folder to {wanted}: {e}")
+                    current = os.path.abspath(wanted)
     except KeyboardInterrupt:
         logger.info("\n🛑 Stopping file watcher...")
         observer.stop()
@@ -195,8 +238,8 @@ and automatically process them using the CyberThreatX detection engine.
     parser.add_argument(
         '--watch-dir',
         type=str,
-        default='monitored_logs',
-        help='Directory to watch for new EVTX files (default: monitored_logs)'
+        default=None,
+        help='Directory to watch (default: the folder set in the web UI, else monitored_logs)'
     )
     
     parser.add_argument(
@@ -217,7 +260,7 @@ and automatically process them using the CyberThreatX detection engine.
     
     # Start watcher with rules-folder support
     # We need to update start_watcher as well to pass rules-folder
-    start_watcher(args.watch_dir, args.db, args.rules_folder)
+    start_watcher(args.watch_dir or str(config.MONITORED_LOGS_DIR), args.db, args.rules_folder, fixed=bool(args.watch_dir))
 
 
 if __name__ == "__main__":

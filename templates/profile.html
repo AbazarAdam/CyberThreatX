@@ -1,75 +1,51 @@
 {% extends "base.html" %}
+{% from '_macros.html' import csrf with context %}
 
-{% block title %}User Profile | {{ app_title }}{% endblock %}
-{% block page_title %}Account Settings{% endblock %}
+{% block title %}Profile | {{ app_title }}{% endblock %}
+{% block page_title %}My Profile{% endblock %}
 
 {% block content %}
-<div class="row justify-content-center">
-    <div class="col-md-8 col-lg-6">
-        <div class="card border-0 shadow-lg">
-            <div class="card-header border-0 pb-0">
-                <h5 class="fw-bold text-bright mb-0">Profile Information</h5>
-            </div>
-            <div class="card-body p-4 p-md-5">
-                <div class="text-center mb-5">
-                    <div class="bg-primary-subtle text-primary rounded-circle d-inline-flex align-items-center justify-content-center mb-3"
-                        style="width: 100px; height: 100px; font-size: 3rem;">
-                        <span class="fw-bold">{{ user_data.username[:1]|upper }}</span>
-                    </div>
-                    <h3 class="fw-bold text-main">{{ user_data.username }}</h3>
-                    <span class="badge bg-dark border border-secondary text-white-force">{{ user_data.role|upper
-                        }}</span>
+<div class="page-head"><div><h1>My profile</h1><p>Update your username or change your password.</p></div></div>
+
+<div class="row g-3">
+    <div class="col-lg-4">
+        <div class="card text-center">
+            <div class="card-body py-4">
+                <div class="avatar lg mx-auto mb-3">{{ user_data.username[:1]|upper }}</div>
+                <h5 class="fw-bold mb-1">{{ user_data.username }}</h5>
+                <span class="badge badge-status {{ 'st-in_progress' if user_data.role == 'admin' else 'st-new' }}">{{ user_data.role }}</span>
+                <div class="row mt-4 g-0 text-center">
+                    <div class="col-6"><div class="kpi-value" style="font-size:1.5rem"><a href="{{ url_for('alerts', assigned_to=user_data.id) }}" class="text-reset">{{ assigned }}</a></div><div class="x-small text-faint">Assigned alerts</div></div>
+                    <div class="col-6"><div class="kpi-value" style="font-size:1.5rem">{{ notes }}</div><div class="x-small text-faint">Notes written</div></div>
                 </div>
-
-                <form method="POST">
-                    <div class="mb-4">
-                        <label class="form-label text-bright small fw-bold text-uppercase">Username</label>
-                        <input type="text" class="form-control bg-dark border-secondary text-main"
-                            value="{{ user_data.username }}" readonly>
-                        <div class="form-text x-small text-white-force">Username cannot be changed for security reasons.
-                        </div>
+                <div class="x-small text-faint mt-4">Member since {{ user_data.created_at|ts(10) }}</div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-person-gear"></i>Account</h6></div>
+            <div class="card-body">
+                <form method="POST" action="{{ url_for('profile') }}" autocomplete="off">
+                    {{ csrf() }}
+                    <div class="row g-3">
+                        <div class="col-md-6"><label class="form-label" for="username">Username</label>
+                            <input class="form-control" id="username" name="username" value="{{ user_data.username }}" minlength="3" maxlength="32" required></div>
+                        <div class="col-md-6"><label class="form-label" for="role">Role</label><input class="form-control" id="role" value="{{ user_data.role|title }}" disabled></div>
+                        <div class="col-md-6"><label class="form-label" for="new_password">New password</label>
+                            <input class="form-control" type="password" id="new_password" name="new_password" minlength="8" autocomplete="new-password" placeholder="Leave blank to keep current">
+                            <div class="form-text">At least 8 characters.</div></div>
+                        <div class="col-md-6"><label class="form-label" for="confirm_password">Confirm new password</label>
+                            <input class="form-control" type="password" id="confirm_password" name="confirm_password" autocomplete="new-password"></div>
+                        <div class="col-12"><hr style="border-color:var(--border-soft)"></div>
+                        <div class="col-md-6"><label class="form-label" for="current_password">Current password <span class="text-danger">*</span></label>
+                            <input class="form-control" type="password" id="current_password" name="current_password" autocomplete="current-password" required>
+                            <div class="form-text">Required to confirm any change.</div></div>
                     </div>
-
-                    <hr class="border-secondary-subtle my-4">
-
-                    <div class="mb-4">
-                        <label for="new_password" class="form-label text-bright small fw-bold text-uppercase">New
-                            Password</label>
-                        <input type="password" class="form-control bg-dark border-secondary text-main" id="new_password"
-                            placeholder="Leave blank to keep current">
-                    </div>
-
-                    <div class="mb-4">
-                        <label for="confirm_password"
-                            class="form-label text-bright small fw-bold text-uppercase">Confirm
-                            New Password</label>
-                        <input type="password" class="form-control bg-dark border-secondary text-main"
-                            id="confirm_password" placeholder="Confirm new password">
-                    </div>
-
-                    <div class="d-grid gap-2">
-                        <button type="submit" class="btn btn-primary py-2 fw-bold">
-                            <i class="bi bi-save me-1"></i> Update Profile
-                        </button>
-                    </div>
+                    <div class="mt-4"><button class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i>Save changes</button></div>
                 </form>
-            </div>
-            <div class="card-footer border-0 bg-dark py-3">
-                <div class="text-center">
-                    <span class="text-bright x-small">Member since {{ user_data.created_at[:10] }}</span>
-                </div>
             </div>
         </div>
     </div>
 </div>
-
-<style>
-    .bg-dark {
-        background-color: #010409 !important;
-    }
-
-    .x-small {
-        font-size: 0.7rem;
-    }
-</style>
 {% endblock %}

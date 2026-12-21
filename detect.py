@@ -9,7 +9,15 @@ import sys
 import logging
 from pathlib import Path
 from typing import Dict, Any, List, Tuple, Callable, Optional
-from tqdm import tqdm
+try:
+    from tqdm import tqdm
+except ImportError:  # progress bars are optional
+    def tqdm(*a, **k):
+        class _Null:
+            def update(self, *_): pass
+            def set_postfix(self, *_): pass
+            def close(self): pass
+        return _Null()
 
 from evtx_parser import parse_evtx
 import sigma_loader
@@ -17,6 +25,7 @@ import sigma_backend
 from log_ingest import LogIngestor
 import threat_intel
 import ml_engine
+import mitre
 import config
 
 # Configure logging
@@ -26,6 +35,8 @@ logging.basicConfig(
     datefmt=config.LOG_DATEFMT
 )
 logger = logging.getLogger(__name__)
+
+_ML = ml_engine.MLEngine()
 
 
 def severity_to_score(severity: str) -> int:
@@ -67,7 +78,7 @@ def calculate_score(matched_levels: List[str]) -> int:
     return min(max_severity_score + bonus, 10)
 
 
-def create_alert(event: Dict[str, Any], results: List[Dict[str, Any]], source_type: str = 'evtx') -> Dict[str, Any]:
+def create_alert(event: Dict[str, Any], results: List[Dict[str, Any]], source_type: str = 'evtx', source_file: str = '') -> Dict[str, Any]:
     """Creates a normalized alert dictionary from a matched event.
 
     Args:
@@ -89,10 +100,18 @@ def create_alert(event: Dict[str, Any], results: List[Dict[str, Any]], source_ty
     # Normalize event structure for standard alert storage
     norm = LogIngestor.normalize_event(event, source_type)
     
-    # Calculate anomaly score
-    ml = ml_engine.MLEngine()
-    anomaly_score = ml.score_anomaly(event)
-    
+    # Calculate anomaly score (novelty / timing / severity)
+    from correlation import parse_ts
+    anomaly_score = _ML.score_anomaly(
+        event, rule_name=primary_res['title'], computer=norm['computer'],
+        severity=primary_res['level'], when=parse_ts(norm['timestamp'])
+    )
+
+    # MITRE tactic: prefer the rule's own tactic tag, fall back to the technique catalogue
+    tactics = primary_res.get('mitre_tactics') or []
+    technique = primary_res['mitre_techniques'][0] if primary_res['mitre_techniques'] else ""
+    tactic = tactics[0] if tactics else (mitre.tactic_for(technique) or "")
+
     # Build alert
     alert = {
         "timestamp": norm['timestamp'],
@@ -103,9 +122,11 @@ def create_alert(event: Dict[str, Any], results: List[Dict[str, Any]], source_ty
         "event_id": norm['event_id'],
         "computer": norm['computer'],
         "description": primary_res['description'],
-        "mitre_technique": primary_res['mitre_techniques'][0] if primary_res['mitre_techniques'] else "",
+        "mitre_technique": technique,
+        "mitre_tactic": tactic,
         "matched_rules": [r['title'] for r in results],
-        "raw_event": norm['raw']
+        "raw_event": norm['raw'],
+        "source_file": source_file,
     }
     
     return alert
@@ -138,7 +159,7 @@ def run_detection_on_event(event: Dict[str, Any], db_path: str, rules_folder: st
             matched_results.append(metadata)
             
     if matched_results:
-        alert = create_alert(event, matched_results, source_type)
+        alert = create_alert(event, matched_results, source_type, source_file=source_type)
         import db
         db.init_db(db_path)
         alert_id = db.insert_alert(alert, db_path)
@@ -146,8 +167,8 @@ def run_detection_on_event(event: Dict[str, Any], db_path: str, rules_folder: st
         # Trigger enrichment in background
         if alert_id:
             threat_intel.enrich_alert_background(alert_id, db_path)
-            
-        return alert
+            return alert
+        return None
     return None
 
 
@@ -190,6 +211,7 @@ def process_evtx_file(
         logger.info(f"[*] Processing: {evtx_file}")
     
     alerts_count = 0
+    duplicates = 0
     events_processed = 0
     
     try:
@@ -208,13 +230,18 @@ def process_evtx_file(
                     matched_results.append(metadata)
             
             if matched_results:
-                alert = create_alert(event, matched_results, 'evtx')
+                alert = create_alert(event, matched_results, 'evtx', source_file=evtx_path.name)
+                inserted = True
                 if use_database:
                     import db
                     alert_id = db.insert_alert(alert, db_path)
                     if alert_id:
                         threat_intel.enrich_alert_background(alert_id, db_path)
-                alerts_count += 1
+                    else:
+                        inserted = False  # identical alert already stored
+                        duplicates += 1
+                if inserted:
+                    alerts_count += 1
                 
                 if show_progress:
                     pbar.set_postfix({'alerts': alerts_count, 'last': alert['rule_name'][:15]})
@@ -223,7 +250,7 @@ def process_evtx_file(
             pbar.close()
             logger.info(f"[✓] Processed {events_processed} events, generated {alerts_count} alerts")
             
-        return {'total_events': events_processed, 'alerts_generated': alerts_count}
+        return {'total_events': events_processed, 'alerts_generated': alerts_count, 'duplicates': duplicates}
         
     except Exception as e:
         logger.error(f"Detection error: {e}")
@@ -261,6 +288,7 @@ def process_generic_log_file(
         db.init_db(db_path)
 
     alerts_count = 0
+    duplicates = 0
     for event in events:
         matched_results = []
         for rule_dict, matcher in compiled_rules:
@@ -268,17 +296,20 @@ def process_generic_log_file(
                 matched_results.append(sigma_loader.get_rule_metadata_from_dict(rule_dict))
         
         if matched_results:
-            alert = create_alert(event, matched_results, file_type)
+            alert = create_alert(event, matched_results, file_type, source_file=Path(file_path).name)
             if db_path:
                 import db
                 alert_id = db.insert_alert(alert, db_path)
-                if alert_id:
-                    threat_intel.enrich_alert_background(alert_id, db_path)
+                if not alert_id:
+                    duplicates += 1
+                    continue
+                threat_intel.enrich_alert_background(alert_id, db_path)
             alerts_count += 1
             
     return {
         'total_events': len(events),
-        'alerts_generated': alerts_count
+        'alerts_generated': alerts_count,
+        'duplicates': duplicates
     }
 
 

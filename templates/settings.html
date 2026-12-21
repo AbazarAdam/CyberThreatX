@@ -1,85 +1,141 @@
 {% extends "base.html" %}
+{% from '_macros.html' import csrf with context %}
 
 {% block title %}Settings | {{ app_title }}{% endblock %}
 {% block page_title %}System Configuration{% endblock %}
 
 {% block content %}
-<div class="row g-4">
-    <div class="col-md-4">
-        <div class="list-group list-group-flush border-0 rounded shadow-sm overflow-hidden">
-            <a href="#general"
-                class="list-group-item list-group-item-action bg-dark text-bright border-secondary py-3 active">
-                <i class="bi bi-gear me-2"></i> General Settings
-            </a>
-            <a href="#api" class="list-group-item list-group-item-action bg-dark text-bright border-secondary py-3">
-                <i class="bi bi-key me-2"></i> API Integrations
-            </a>
-            <a href="#detection"
-                class="list-group-item list-group-item-action bg-dark text-bright border-secondary py-3">
-                <i class="bi bi-shield-check me-2"></i> Detection Engine
-            </a>
-            <a href="#notifications"
-                class="list-group-item list-group-item-action bg-dark text-bright border-secondary py-3">
-                <i class="bi bi-bell me-2"></i> Notification Prefs
-            </a>
-        </div>
-    </div>
-
-    <div class="col-md-8">
-        <div class="card border-0 shadow-sm">
-            <div class="card-body p-4 p-md-5">
-                <form method="POST">
-                    <h5 class="fw-bold text-bright mb-4">General Configuration</h5>
-
-                    <div class="mb-4">
-                        <label class="form-label text-bright small fw-bold text-uppercase">Database Path</label>
-                        <input type="text" class="form-control bg-dark border-secondary text-main"
-                            value="{{ config.DB_PATH }}" readonly>
-                    </div>
-
-                    <div class="mb-4">
-                        <label class="form-label text-bright small fw-bold text-uppercase">Sigma Rules
-                            Directory</label>
-                        <input type="text" class="form-control bg-dark border-secondary text-main"
-                            value="{{ config.SIGMA_RULES_DIR }}" readonly>
-                    </div>
-
-                    <h5 class="fw-bold text-bright mb-4 mt-5">Threat Intelligence</h5>
-
-                    <div class="mb-4">
-                        <label for="otx_key" class="form-label text-bright small fw-bold text-uppercase">OTX API
-                            Key</label>
-                        <input type="password" class="form-control bg-dark border-secondary text-main" id="otx_key"
-                            value="{{ config.OTX_API_KEY or '' }}" placeholder="Enter AlienVault OTX Key">
-                    </div>
-
-                    <div class="mb-4">
-                        <label for="vt_key" class="form-label text-bright small fw-bold text-uppercase">VirusTotal API
-                            Key</label>
-                        <input type="password" class="form-control bg-dark border-secondary text-main" id="vt_key"
-                            value="{{ config.VIRUSTOTAL_API_KEY or '' }}" placeholder="Enter VirusTotal API Key">
-                    </div>
-
-                    <div class="d-grid gap-2 mt-5">
-                        <button type="submit" class="btn btn-primary py-2 fw-bold">
-                            <i class="bi bi-check-lg me-1"></i> Save Configuration
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
+<div class="page-head">
+    <div><h1>Settings</h1><p>Tune detection correlation, integrations and maintain your alert data. Changes are stored in the database.</p></div>
 </div>
 
-<style>
-    .bg-dark {
-        background-color: #010409 !important;
-    }
+<div class="row g-3">
+    <div class="col-lg-3">
+        <div class="card"><div class="list-group list-group-flush settings-nav" id="settingsTabs" role="tablist">
+            <a class="list-group-item list-group-item-action active" id="tab-general" data-bs-toggle="list" href="#general" role="tab" aria-controls="general"><i class="bi bi-sliders me-2"></i>General</a>
+            <a class="list-group-item list-group-item-action" id="tab-api" data-bs-toggle="list" href="#api" role="tab" aria-controls="api"><i class="bi bi-plug me-2"></i>API Integrations</a>
+            <a class="list-group-item list-group-item-action" id="tab-detection" data-bs-toggle="list" href="#detection" role="tab" aria-controls="detection"><i class="bi bi-diagram-3 me-2"></i>Detection Engine</a>
+            <a class="list-group-item list-group-item-action" id="tab-notifications" data-bs-toggle="list" href="#notifications" role="tab" aria-controls="notifications"><i class="bi bi-bell me-2"></i>Notification Prefs</a>
+        </div></div>
+    </div>
 
-    .list-group-item.active {
-        background-color: var(--accent-primary) !important;
-        color: var(--bg-dark) !important;
-        border-color: var(--accent-primary) !important;
+    <div class="col-lg-9">
+        <form method="POST" action="{{ url_for('settings') }}">
+            {{ csrf() }}
+            <div class="tab-content">
+                <div class="tab-pane fade show active" id="general" role="tabpanel" aria-labelledby="tab-general">
+                    <div class="card mb-3">
+                        <div class="card-header"><h6 class="card-title"><i class="bi bi-folder2-open"></i>Monitored log folder</h6></div>
+                        <div class="card-body">
+                            <label class="form-label" for="watch_dir">Folder watched for new logs (.evtx, .json, .csv)</label>
+                            <input class="form-control mono" id="watch_dir" name="watch_dir" value="{{ watch_dir }}" placeholder="{{ default_watch_dir }}" spellcheck="false">
+                            <div class="form-text">Absolute path on the machine running CyberThreatX, e.g. <code>D:\Logs\Windows</code>. It is created if missing. The file watcher (<code>run_all.py</code>) switches to the new folder within a few seconds, and <strong>Ingest &rarr; Scan</strong> uses it too. Leave empty for the default: <code>{{ default_watch_dir }}</code>.</div>
+                        </div>
+                    </div>
+                    <div class="card mb-3">
+                        <div class="card-header"><h6 class="card-title"><i class="bi bi-display"></i>Interface</h6></div>
+                        <div class="card-body"><div class="row g-3"><div class="col-md-6">
+                            <label class="form-label" for="refresh_interval">Dashboard refresh (seconds)</label>
+                            <input class="form-control" type="number" id="refresh_interval" name="refresh_interval" min="0" max="3600" value="{{ current.refresh_interval }}">
+                            <div class="form-text">0 disables automatic refresh.</div></div></div></div>
+                    </div>
+                    <div class="card mb-3">
+                        <div class="card-header"><h6 class="card-title"><i class="bi bi-cpu"></i>System</h6></div>
+                        <div class="card-body py-2">{% for k, v in sysinfo.items() %}<div class="kv"><span class="k">{{ k }}</span><span class="v small mono" style="font-weight:500;word-break:break-all">{{ v }}</span></div>{% endfor %}</div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="api" role="tabpanel" aria-labelledby="tab-api">
+                    <div class="card mb-3">
+                        <div class="card-header"><h6 class="card-title"><i class="bi bi-plug"></i>Integrations</h6></div>
+                        <div class="card-body"><div class="row g-3">
+                            <div class="col-12"><label class="form-label" for="otx_api_key">AlienVault OTX API key</label>
+                                <input class="form-control" type="password" id="otx_api_key" name="otx_api_key" autocomplete="off" placeholder="{{ otx_hint if otx_set else 'Not configured' }}">
+                                <div class="form-text d-flex justify-content-between"><span>Enriches IPs, domains and hashes found in alerts. Leave blank to keep the current key.</span>
+                                    {% if otx_set %}<label class="text-danger"><input type="checkbox" name="clear_otx" value="1" class="form-check-input me-1">Remove key</label>{% endif %}</div></div>
+                            <div class="col-12"><label class="form-label" for="webhook_url">Response webhook URL</label>
+                                <input class="form-control" type="url" id="webhook_url" name="webhook_url" value="{{ webhook }}" placeholder="https://hooks.example.com/containment">
+                                <div class="form-text">Containment requests from an alert (isolate host, kill process) are POSTed here as JSON.</div></div>
+                        </div></div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="detection" role="tabpanel" aria-labelledby="tab-detection">
+                    <div class="card mb-3">
+                        <div class="card-header"><h6 class="card-title"><i class="bi bi-diagram-3"></i>Correlation engine</h6></div>
+                        <div class="card-body"><div class="row g-3">
+                            <div class="col-md-6"><label class="form-label" for="correlation_window">Cluster window (seconds)</label>
+                                <input class="form-control" type="number" id="correlation_window" name="correlation_window" min="30" max="86400" value="{{ current.correlation_window }}">
+                                <div class="form-text">Alerts further apart than this start a new group (brute force and bursts).</div></div>
+                            <div class="col-md-6"><label class="form-label" for="correlation_threshold">Brute-force threshold</label>
+                                <input class="form-control" type="number" id="correlation_threshold" name="correlation_threshold" min="2" max="1000" value="{{ current.correlation_threshold }}">
+                                <div class="form-text">Authentication-failure alerts needed inside one window.</div></div>
+                            <div class="col-md-6"><label class="form-label" for="chain_window">Attack-chain window (seconds)</label>
+                                <input class="form-control" type="number" id="chain_window" name="chain_window" min="60" max="86400" value="{{ current.chain_window }}">
+                                <div class="form-text">Detections across &ge; 2 ATT&amp;CK tactics on one host within this gap form a chain.</div></div>
+                            <div class="col-md-6"><label class="form-label" for="burst_threshold">Burst threshold</label>
+                                <input class="form-control" type="number" id="burst_threshold" name="burst_threshold" min="3" max="10000" value="{{ current.burst_threshold }}">
+                                <div class="form-text">Same rule firing this many times on a host is grouped.</div></div>
+                        </div></div>
+                    </div>
+                    <div class="card mb-3">
+                        <div class="card-header"><h6 class="card-title"><i class="bi bi-tools"></i>Maintenance</h6></div>
+                        <div class="card-body">
+                            <p class="small text-dim">Re-check stored alerts against the <em>current</em> Sigma rules. Alerts created by old, over-broad rule versions are flagged as <strong>false positive</strong> (never deleted) with an explanatory note.</p>
+                            <div class="d-flex gap-2 flex-wrap">
+                                <button type="button" class="btn btn-ghost btn-sm" id="revalPreview"><i class="bi bi-eye me-1"></i>Preview stale alerts</button>
+                                <button type="button" class="btn btn-outline-warning btn-sm d-none" id="revalApply"><i class="bi bi-flag me-1"></i>Flag stale alerts as false positive</button>
+                            </div>
+                            <div id="revalResult" class="small mt-3"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="tab-pane fade" id="notifications" role="tabpanel" aria-labelledby="tab-notifications">
+                    <div class="card mb-3">
+                        <div class="card-header"><h6 class="card-title"><i class="bi bi-bell"></i>Notification preferences</h6></div>
+                        <div class="card-body">
+                            <div class="form-check form-switch mb-3">
+                                <input class="form-check-input" type="checkbox" role="switch" id="notify_scan" name="notify_scan" value="1" {{ 'checked' if notify.notify_scan }}>
+                                <label class="form-check-label" for="notify_scan">Scan results<div class="form-text mt-0">Notify when a scan or upload finishes (failures are always shown).</div></label>
+                            </div>
+                            <div class="form-check form-switch">
+                                <input class="form-check-input" type="checkbox" role="switch" id="notify_incident" name="notify_incident" value="1" {{ 'checked' if notify.notify_incident }}>
+                                <label class="form-check-label" for="notify_incident">New correlated incidents<div class="form-text mt-0">Notify when correlation finds attack chains, brute force or bursts.</div></label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <button class="btn btn-primary"><i class="bi bi-check2-circle me-1"></i>Save settings</button>
+            <span class="small text-faint ms-2">Saves every tab.</span>
+        </form>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const tabs = document.querySelectorAll('#settingsTabs a');
+    const show = h => { const t = document.querySelector('#settingsTabs a[href="' + h + '"]'); if (t) bootstrap.Tab.getOrCreateInstance(t).show(); };
+    if (location.hash) show(location.hash);
+    tabs.forEach(t => t.addEventListener('shown.bs.tab', () => history.replaceState(null, '', t.getAttribute('href'))));
+    window.addEventListener('hashchange', () => show(location.hash));
+    const prev = document.getElementById('revalPreview'), apply = document.getElementById('revalApply'), out = document.getElementById('revalResult');
+    async function run(doApply) {
+        const fd = new FormData(); if (doApply) fd.append('apply', '1');
+        out.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Checking…';
+        const r = await CT.api('/api/maintenance/revalidate', { body: fd });
+        if (r.status !== 'success') { out.textContent = r.message || 'Failed'; return; }
+        if (doApply) { out.innerHTML = '<span class="text-accent">Flagged ' + r.changed + ' alert(s) as false positive.</span>'; apply.classList.add('d-none'); CT.toast('Flagged ' + r.changed + ' stale alert(s)', 'success'); return; }
+        if (!r.stale) { out.innerHTML = '<span class="text-accent"><i class="bi bi-check-circle me-1"></i>All ' + r.checked + ' alerts still match their rules.</span>'; apply.classList.add('d-none'); return; }
+        out.innerHTML = '<strong>' + r.stale + '</strong> of ' + r.checked + ' alerts no longer match:<ul class="mt-2 ps-3 mb-0">' +
+            Object.entries(r.by_rule).map(([k, v]) => '<li>' + CT.esc(k) + ' <span class="text-faint">× ' + v + '</span></li>').join('') + '</ul>';
+        apply.classList.remove('d-none');
     }
-</style>
+    prev.addEventListener('click', () => run(false));
+    apply.addEventListener('click', async () => { if (await CT.confirmDialog('Flag these alerts as false positives? They stay in the database and can be reopened.', 'Flag alerts')) run(true); });
+});
+</script>
 {% endblock %}

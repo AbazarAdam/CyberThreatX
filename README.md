@@ -1,25 +1,30 @@
-# CyberThreatX v1.1
+# CyberThreatX v1.2
 
 [![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![SOC-in-a-Box](https://img.shields.io/badge/Capability-SOC--in--a--Box-red.svg)]()
 
-**CyberThreatX** is a modern, lightweight SOC-in-a-Box solution designed for real-time threat detection, log ingestion, and alert management. It integrates Sigma rules, machine learning anomaly scoring, and threat intelligence to provide a comprehensive security monitoring platform.
+**CyberThreatX** is a lightweight SOC-in-a-Box for real-time threat detection, log ingestion, alert correlation and analyst triage. It combines Sigma rules, MITRE ATT&CK mapping, explainable anomaly scoring and threat-intel enrichment behind a single Flask dashboard that works fully offline.
+
 <img width="1341" height="614" alt="image" src="https://github.com/user-attachments/assets/8f93c8ad-4e21-4e21-a266-075e7d89282a" />
 
 ---
 
 ## 🚀 Key Features
 
-- 🔍 **Real-time Monitoring**: Watchdog-based file monitoring for EVTX, JSON, and CSV logs, plus optional syslog ingestion.
-- 📜 **Sigma Integration**: Native support for Sigma rules with a custom Python-based backend.
-- 🧠 **ML Anomaly Detection**: Statistical baselining with optional ML hooks (Isolation Forest scaffolded).
-- 🌐 **Web Dashboard**: Modern Flask interface with alert triage, comments, and correlation views.
-- 🔗 **Alert Correlation**: Automated grouping of related alerts (e.g., Brute Force detection).
-- 🧬 **Threat Intel**: Automated enrichment with AlienVault OTX (VirusTotal scaffolded via config).
-- 🔐 **RBAC**: Role-based access control for Analysts and Admins.
-- 📊 **Export Capability**: One-click Export to CSV or JSON for external reporting.
-- 🐳 **Docker Ready**: Fully containerized for easy deployment.
+- 🔍 **Real-time monitoring** – watchdog-based monitoring of EVTX, JSON and CSV logs (recursive), plus optional syslog ingestion. The watched folder is **configurable from the web UI** and the watcher follows changes live.
+- 📥 **Ingest page** – drag-and-drop upload and one-click folder scans with live progress. Re-scans never create duplicate alerts (files are tracked by path, size and mtime; alerts are de-duplicated).
+- 📜 **Sigma integration** – native Sigma support with a custom Python backend; every bundled rule is mapped to a MITRE ATT&CK tactic/technique.
+- 🗺️ **MITRE ATT&CK matrix** – live coverage matrix, filter alerts by tactic or technique, correct ATT&CK links.
+- 🔗 **Real alert correlation** – event-time clustering producing incidents for *brute force*, *multi-stage attack chains* (≥ 2 tactics on one host) and *detection bursts*. Thresholds are tunable in Settings; incidents have a detail view and triage status.
+- 🧠 **Explainable anomaly score** – novelty (how rare is this rule+host), severity and off-hours/weekend factors.
+- 🧬 **Threat intel** – IOC extraction (private IPs and file names are ignored) with AlienVault OTX enrichment and a local cache. Only runs when an API key is set.
+- 🧰 **Triage workflow** – filters (severity, status, rule, host, tactic, technique, analyst, dates, free-text), sorting, pagination, bulk status changes, assignment, comments, history, response actions with optional webhook, JSON/CSV export that honours your filters.
+- ⚙️ **Settings (tabbed)** – General (monitored folder, refresh), API Integrations (OTX key, webhook), Detection Engine (correlation tuning + stale-alert maintenance), Notification Prefs.
+- 👤 **Users & RBAC** – Analyst/Admin roles, user management (last-admin protection), profile page with password change, audit log of every sensitive action.
+- 🔐 **Security hardening** – CSRF protection on every state-changing request, login rate limiting, safe redirects, persisted random secret key, default-password warning.
+- 🎨 **Redesigned dark UI** – consistent design system, high-contrast tables, responsive sidebar, toasts, print styles. Bootstrap, Chart.js, icons and fonts are **vendored locally** (no CDN needed).
+- 🐳 **Docker ready**.
 
 ---
 
@@ -28,25 +33,27 @@
 ```mermaid
 graph TD
     subgraph "Ingestion Layer"
-        W[File Watcher] --> |New Logs| P[Log Ingestor]
-        S[Syslog Server] --> |Streams| P
+        W[File Watcher] --> |New Logs| SC[Scanner / Jobs]
+        UP[Web Upload] --> SC
+        S[Syslog Server] --> |Streams| D
+        SC --> |Events| D
     end
 
     subgraph "Detection Engine"
-        P --> |Normalized Events| D[Detection Engine]
-        D --> |Evaluate| SIG[Sigma Rules]
+        D[Detection Engine] --> |Evaluate| SIG[Sigma Rules + MITRE map]
         D --> |Score| ML[ML Engine]
     end
 
     subgraph "Persistence & Service"
         D --> |Alerts| DB[(SQLite DB)]
         TI[Threat Intel] --> |Enrich| DB
-        C[Correlation] --> |Group| DB
+        C[Correlation Engine] --> |Incidents| DB
+        SC --> |Finalize| C
     end
 
     subgraph "Interface"
         DB --> |API/Data| UI[Flask Dashboard]
-        UI --> |Triage| DB
+        UI --> |Triage / Settings| DB
     end
 ```
 
@@ -54,71 +61,81 @@ graph TD
 
 ## 🛠️ Installation
 
-1. **Clone the repository:**
+1. **Clone the repository**
    ```bash
    git clone https://github.com/AbazarAdam/CyberThreatX.git
    cd CyberThreatX
    ```
 
-2. **Set up virtual environment:**
+2. **Create a virtual environment**
    ```bash
-    python -m venv .venv
-    source .venv/bin/activate  # Windows PowerShell: .\.venv\Scripts\Activate.ps1
+   python -m venv .venv
+   source .venv/bin/activate  # Windows PowerShell: .\.venv\Scripts\Activate.ps1
    ```
 
-3. **Install dependencies:**
+3. **Install dependencies**
    ```bash
    pip install -r requirements.txt
    ```
 
-3. **Initialize Configuration:**
+4. **Create your configuration**
    ```bash
-    cp config.example.py config.py  # Windows: copy config.example.py config.py
-   # Edit config.py with your API keys and paths
+   cp config.example.py config.py  # Windows: copy config.example.py config.py
+   # Edit config.py (ports, paths, syslog). API keys can also be set in the web UI.
    ```
 
 ---
 
 ## 🖥️ Usage
 
-### 🚀 Unified Launch (Recommended)
-The easiest way to start both the dashboard and the log watcher is using the unified script:
+### Unified launch (recommended)
 ```bash
 python run_all.py
 ```
-Access at [http://localhost:5000](http://localhost:5000). Default credentials: `admin` / `changeme` (configurable in config.py).
+Starts the dashboard and the file watcher together. Open [http://localhost:5000](http://localhost:5000) and sign in with `admin` / `changeme` — **change the password under Profile straight away**.
 
-To enable debug mode during development:
-```bash
-set CYBERTHREATX_DEBUG=true  # Windows PowerShell: $env:CYBERTHREATX_DEBUG = "true"
-```
+On Windows you can also double-click `start_cyberthreatx.bat` (uses the project's `.venv`, starts both services and opens the browser).
 
-### ⚡ Manual Ingestion
+Useful environment variables: `CYBERTHREATX_PORT`, `CYBERTHREATX_DB`, `CYBERTHREATX_LOGS`, `CYBERTHREATX_DEBUG=true`.
+
+### Choosing the monitored folder
+Default: `monitored_logs/` next to the code. Change it any time in **Settings → General → Monitored log folder** (absolute path). The watcher switches within a few seconds and *Ingest → Scan* uses the same folder. Passing `--watch-dir` to `watcher.py` pins a folder and ignores the UI setting.
+
+### Manual ingestion
 ```bash
 python detect.py monitored_logs/test.evtx --db cyberthreatx.db
 ```
+
+### Cleaning up old false positives
+**Settings → Detection Engine → Maintenance** can preview alerts that no longer match the current Sigma rules and flag them as *false positive* (nothing is ever deleted).
 
 ---
 
 ## 📂 Project Structure
 
-- `dashboard.py`: Main Flask web interface.
-- `auth.py`: Authentication and RBAC helpers.
-- `detect.py`: Primary detection engine logic.
-- `watcher.py`: Real-time file system monitoring.
-- `log_ingest.py`: Log normalization and parsing.
-- `sigma_loader.py`: Sigma rule loader and metadata extraction.
-- `sigma_backend.py`: Sigma to Python translation logic.
-- `ml_engine.py`: Anomaly scoring and baselining.
-- `db.py`: Database schema and operations.
-- `threat_intel.py`: IOC extraction and enrichment.
-- `config.py`: Centralized configuration.
+- `dashboard.py` – Flask web app (routes, API, CSRF, settings, exports).
+- `auth.py` – authentication and RBAC helpers.
+- `detect.py` – detection engine (Sigma matching, scoring, alert creation).
+- `scanner.py` – background scan jobs, de-duplicated file processing, stale-alert re-validation.
+- `watcher.py` – real-time file monitoring (follows the UI-configured folder).
+- `correlation.py` – incident engine (brute force, attack chain, burst).
+- `mitre.py` – ATT&CK tactics/techniques catalogue and helpers.
+- `log_ingest.py`, `evtx_parser.py` – log parsing and normalisation.
+- `sigma_loader.py`, `sigma_backend.py` – rule loading, ATT&CK tag extraction, Sigma-to-Python backend.
+- `ml_engine.py` – explainable anomaly scoring.
+- `db.py` – schema, migrations and data access.
+- `threat_intel.py` – IOC extraction and OTX enrichment.
+- `templates/`, `static/` – UI (CSS design system, JS, vendored libraries and fonts).
+- `config.py` – configuration (copy from `config.example.py`).
 
 ---
 
 ## 📖 Documentation
 
-For a detailed breakdown of the project architecture, challenges, and implementation details, see [CYBERTHREATX_FINAL_REPORT.md](CYBERTHREATX_FINAL_REPORT.md).
+- [CHANGELOG_v1.2.md](CHANGELOG_v1.2.md) – what changed in v1.2
+- [RELEASE_NOTES_v1.2.md](RELEASE_NOTES_v1.2.md) – upgrade and verification guide
+- [CHANGELOG_v1.1.md](CHANGELOG_v1.1.md), [RELEASE_NOTES_v1.1.md](RELEASE_NOTES_v1.1.md) – previous release
+- [CYBERTHREATX_FINAL_REPORT.md](CYBERTHREATX_FINAL_REPORT.md) – architecture, challenges and implementation notes
 
 ---
 

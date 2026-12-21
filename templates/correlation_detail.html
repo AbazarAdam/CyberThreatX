@@ -1,147 +1,55 @@
 {% extends "base.html" %}
+{% from '_macros.html' import sev, status, technique, empty, csrf with context %}
 
 {% block title %}Incident #{{ correlation.id }} | {{ app_title }}{% endblock %}
-{% block page_title %}Incident Investigation{% endblock %}
+{% block page_title %}Incident #{{ correlation.id }}{% endblock %}
 
 {% block content %}
-<div class="row g-4 mb-4">
-    <div class="col-12">
-        <nav aria-label="breadcrumb">
-            <ol class="breadcrumb mb-0 x-small">
-                <li class="breadcrumb-item"><a href="/" class="text-decoration-none text-bright">Dashboard</a></li>
-                <li class="breadcrumb-item"><a href="/correlations"
-                        class="text-decoration-none text-bright">Incidents</a></li>
-                <li class="breadcrumb-item active text-main">Incident #{{ correlation.id }}</li>
-            </ol>
-        </nav>
+<nav aria-label="breadcrumb" class="mb-3"><ol class="breadcrumb mb-0">
+    <li class="breadcrumb-item"><a href="{{ url_for('index') }}">Dashboard</a></li>
+    <li class="breadcrumb-item"><a href="{{ url_for('correlations') }}">Incidents</a></li>
+    <li class="breadcrumb-item active">#{{ correlation.id }}</li></ol></nav>
+
+<div class="page-head">
+    <div>
+        <div class="d-flex gap-2 align-items-center mb-2">{{ sev(correlation.severity) }} {{ status(correlation.status) }}</div>
+        <h1>{{ correlation.correlation_name }}</h1>
+        <p>{{ correlation.description }}</p>
     </div>
+    <form method="POST" action="{{ url_for('correlation_status', corr_id=correlation.id) }}" class="d-flex gap-2">{{ csrf() }}
+        {% if correlation.status != 'investigating' %}<button name="status" value="investigating" class="btn btn-outline-warning btn-sm"><i class="bi bi-search me-1"></i>Start investigating</button>{% endif %}
+        {% if correlation.status != 'resolved' %}<button name="status" value="resolved" class="btn btn-primary btn-sm"><i class="bi bi-check2-circle me-1"></i>Mark resolved</button>
+        {% else %}<button name="status" value="new" class="btn btn-ghost btn-sm"><i class="bi bi-arrow-counterclockwise me-1"></i>Reopen</button>{% endif %}
+    </form>
 </div>
 
-<div class="row g-4">
-    <div class="col-lg-8">
-        <div class="d-flex justify-content-between align-items-start mb-4">
-            <div>
-                <h2 class="fw-bold text-main mb-1">{{ correlation.correlation_name }}</h2>
-                <div class="d-flex gap-3 align-items-center">
-                    <span class="badge severity-{{ correlation.severity }} px-3 py-2 fs-6">
-                        {{ correlation.severity.upper() }} SEVERITY
-                    </span>
-                    <span class="text-bright small"><i class="bi bi-clock me-1"></i> Detected {{
-                        correlation.end_time[:19] }}</span>
-                </div>
-            </div>
-        </div>
-
-        <div class="card border-0 mb-4 shadow-sm">
-            <div class="card-header border-0 pb-0">
-                <h6 class="text-accent small fw-bold text-uppercase">Incident Summary</h6>
-            </div>
-            <div class="card-body">
-                <div class="row g-3">
-                    <div class="col-md-6 py-2 border-bottom border-secondary-subtle">
-                        <span class="text-bright small d-block">Incident ID</span>
-                        <span class="text-main fw-bold">#{{ correlation.id }}</span>
-                    </div>
-                    <div class="col-md-6 py-2 border-bottom border-secondary-subtle">
-                        <span class="text-bright small d-block">Status</span>
-                        <span class="badge bg-danger-subtle text-danger border-0">{{ correlation.status.upper()
-                            }}</span>
-                    </div>
-                    <div class="col-md-6 py-2 border-bottom border-secondary-subtle">
-                        <span class="text-bright small d-block">Contributing Detections</span>
-                        <span class="text-main fw-bold">{{ alerts|length }} Alerts</span>
-                    </div>
-                    <div class="col-md-6 py-2 border-bottom border-secondary-subtle">
-                        <span class="text-bright small d-block">Hostname</span>
-                        <span class="text-main fw-bold">{{ alerts[0].computer if alerts else 'Various' }}</span>
-                    </div>
-                </div>
-                <div class="mt-4">
-                    <h6 class="text-bright small fw-bold text-uppercase mb-2">Description</h6>
-                    <p class="text-main small bg-dark p-3 rounded border border-secondary">{{ correlation.description }}
-                    </p>
-                </div>
-            </div>
-        </div>
-
-        <div class="card border-0 shadow-sm">
-            <div class="card-header border-0 pb-0">
-                <h6 class="text-accent small fw-bold text-uppercase mb-3">Contributing Alerts</h6>
-            </div>
-            <div class="card-body p-0">
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead class="bg-dark">
-                            <tr>
-                                <th class="ps-4">Severity</th>
-                                <th>Rule Name</th>
-                                <th>Computer</th>
-                                <th>Timestamp</th>
-                                <th class="text-end pe-4">Pivot</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for alert in alerts %}
-                            <tr>
-                                <td class="ps-4">
-                                    <span class="badge severity-{{ alert.severity }} x-small">
-                                        {{ alert.severity[:1]|upper }}
-                                    </span>
-                                </td>
-                                <td><span class="fw-bold text-main small">{{ alert.rule_name }}</span></td>
-                                <td class="text-bright small">{{ alert.computer }}</td>
-                                <td class="text-bright small">{{ alert.timestamp[5:19] }}</td>
-                                <td class="text-end pe-4">
-                                    <a href="{{ url_for('alert_detail', alert_id=alert.id) }}"
-                                        class="btn btn-sm btn-outline-primary border-0">
-                                        <i class="bi bi-chevron-right"></i>
-                                    </a>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-lg-4">
-        <div class="sticky-top" style="top: 84px;">
-            <div class="card border-0 shadow-lg" style="background: var(--bg-card);">
-                <div class="card-header border-0 pb-0">
-                    <h5 class="fw-bold text-main mb-3"><i class="bi bi-person-check-fill text-warning me-2"></i>Incident
-                        Triage</h5>
-                </div>
-                <div class="card-body">
-                    <p class="text-bright small mb-4">These detections have been automatically grouped due to temporal
-                        and host-based correlation.</p>
-                    <div class="d-grid gap-2">
-                        <button class="btn btn-primary py-2 fw-bold" onclick="alert('Assigned to you')">
-                            Acknowledge Incident
-                        </button>
-                        <button class="btn btn-outline-secondary py-2 fw-bold" onclick="alert('Incident closed')">
-                            Mark as Resolved
-                        </button>
-                    </div>
-                </div>
-                <div class="card-footer border-0 bg-dark py-3">
-                    <div class="text-center">
-                        <span class="text-bright x-small">Click individual alerts to see raw evidence.</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-    </div>
+<div class="row g-3 mb-3">
+    <div class="col-md-3"><div class="card kpi"><div class="kpi-label"><i class="bi bi-exclamation-octagon"></i>Contributing alerts</div><div class="kpi-value">{{ alerts|length }}</div></div></div>
+    <div class="col-md-3"><div class="card kpi" style="--kpi:var(--accent-2)"><div class="kpi-label"><i class="bi bi-pc-display"></i>Hosts</div><div class="kpi-value" style="font-size:1.3rem;padding-top:.5rem">{{ hosts|join(', ') or '—' }}</div></div></div>
+    <div class="col-md-3"><div class="card kpi" style="--kpi:var(--sev-medium)"><div class="kpi-label"><i class="bi bi-hourglass-split"></i>Window</div><div class="kpi-value" style="font-size:1rem;padding-top:.7rem">{{ correlation.start_time|ts }}<br>→ {{ correlation.end_time|ts }}</div></div></div>
+    <div class="col-md-3"><div class="card kpi" style="--kpi:#c9b8ff"><div class="kpi-label"><i class="bi bi-bullseye"></i>Tactics</div><div class="kpi-value">{{ tactics|length }}</div></div></div>
 </div>
 
-<style>
-    .x-small {
-        font-size: 0.65rem;
-    }
+{% if tactics %}
+<div class="card mb-3"><div class="card-header"><h6 class="card-title"><i class="bi bi-signpost-split"></i>Kill-chain progression</h6></div>
+    <div class="card-body d-flex flex-wrap align-items-center gap-2">
+        {% for t in tactics %}<span class="chip chip-tactic" style="font-size:.82rem;padding:.4rem .8rem">{{ loop.index }}. {{ tactic_label(t) }}</span>{% if not loop.last %}<i class="bi bi-arrow-right text-faint"></i>{% endif %}{% endfor %}
+    </div></div>
+{% endif %}
 
-    .bg-dark {
-        background-color: #010409 !important;
-    }
-</style>
+<div class="card">
+    <div class="card-header"><h6 class="card-title"><i class="bi bi-clock-history"></i>Event timeline</h6><span class="x-small text-faint">ordered by event time</span></div>
+    {% if alerts %}
+    <div class="table-responsive"><table class="table table-hover align-middle">
+        <thead><tr><th>Event time</th><th>Rule</th><th>Severity</th><th>Host</th><th>Tactic</th><th>ATT&amp;CK</th><th>Status</th></tr></thead>
+        <tbody>{% for a in alerts %}
+            <tr class="row-link" data-href="{{ url_for('alert_detail', alert_id=a.id) }}">
+                <td class="ts">{{ a.timestamp|ts }}</td>
+                <td><div class="cell-title">{{ a.rule_name }}</div><div class="cell-sub">#{{ a.id }}</div></td>
+                <td>{{ sev(a.severity) }}</td><td class="small">{{ a.computer }}</td>
+                <td>{% if a.mitre_tactic %}<span class="chip chip-tactic">{{ tactic_label(a.mitre_tactic) }}</span>{% else %}—{% endif %}</td>
+                <td>{{ technique(a.mitre_technique) }}</td><td>{{ status(a.status) }}</td></tr>
+        {% endfor %}</tbody></table></div>
+    {% else %}{{ empty('inbox', 'No contributing alerts found', 'The underlying alerts may have been removed.') }}{% endif %}
+</div>
 {% endblock %}

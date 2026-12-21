@@ -1,192 +1,171 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-bs-theme="dark">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
+    <meta name="color-scheme" content="dark">
     <title>{% block title %}{{ app_title }} | SOC Dashboard{% endblock %}</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2319e6a0'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V9z' fill='%2304130d'/%3E%3C/svg%3E">
 
-    <!-- Google Fonts: Inter -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-    <!-- Bootstrap 5 CSS -->
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-
-    <!-- Bootstrap Icons -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.0/font/bootstrap-icons.css">
-
-    <!-- Custom Style -->
+    <!-- Local assets: the app works fully offline -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-
-    <!-- Chart.js -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-
     {% block extra_css %}{% endblock %}
 </head>
 
 <body>
+    {% from '_macros.html' import csrf with context %}
     <div class="wrapper">
         <!-- Sidebar -->
-        <nav id="sidebar">
+        <nav id="sidebar" aria-label="Main navigation">
             <div class="sidebar-header">
-                <i class="bi bi-shield-lock-fill logo-icon"></i>
-                <span class="logo-text">{{ app_title|upper }}</span>
+                <div class="brand-mark"><i class="bi bi-shield-lock-fill"></i></div>
+                <div class="brand-text">CyberThreatX<small>{{ app_version }} · SOC-in-a-Box</small></div>
             </div>
 
             <div class="sidebar-content">
-                <div class="nav-label">Main</div>
+                {% if current_user.is_authenticated %}
+                <div class="nav-label">Overview</div>
                 <ul class="nav-list">
-                    <li>
-                        <a href="/" class="nav-item-link {% if request.path == '/' %}active{% endif %}">
-                            <i class="bi bi-grid-1x2-fill"></i>
-                            <span class="nav-text">Dashboard</span>
-                        </a>
-                    </li>
-                    {% if current_user.is_authenticated %}
-                    <li>
-                        <a href="{{ url_for('correlations') }}"
-                            class="nav-item-link {% if request.endpoint == 'correlations' or request.endpoint == 'correlation_detail' %}active{% endif %}">
-                            <i class="bi bi-diagram-3-fill"></i>
-                            <span class="nav-text">Incidents</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="{{ url_for('alerts') }}"
-                            class="nav-item-link {% if request.endpoint == 'alerts' or request.endpoint == 'alert_detail' %}active{% endif %}">
-                            <i class="bi bi-exclamation-octagon-fill"></i>
-                            <span class="nav-text">Alerts</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="{{ url_for('rules') }}"
-                            class="nav-item-link {% if request.endpoint == 'rules' %}active{% endif %}">
-                            <i class="bi bi-shield-check"></i>
-                            <span class="nav-text">Sigma Rules</span>
-                        </a>
-                    </li>
-                    {% endif %}
+                    <li><a href="{{ url_for('index') }}" class="nav-item-link {{ 'active' if request.endpoint == 'index' }}"><i class="bi bi-grid-1x2-fill"></i><span class="nav-text">Dashboard</span></a></li>
                 </ul>
 
-                {% if current_user.is_authenticated and current_user.role == 'admin' %}
-                <div class="nav-label mt-4">System</div>
+                <div class="nav-label">Detect &amp; Respond</div>
                 <ul class="nav-list">
-                    <li>
-                        <a href="{{ url_for('settings') }}"
-                            class="nav-item-link {% if request.endpoint == 'settings' %}active{% endif %}">
-                            <i class="bi bi-gear-fill"></i>
-                            <span class="nav-text">Settings</span>
-                        </a>
-                    </li>
-                    <li>
-                        <a href="{{ url_for('users') }}"
-                            class="nav-item-link {% if request.endpoint == 'users' %}active{% endif %}">
-                            <i class="bi bi-people-fill"></i>
-                            <span class="nav-text">Users</span>
-                        </a>
-                    </li>
+                    <li><a href="{{ url_for('alerts') }}" class="nav-item-link {{ 'active' if request.endpoint in ('alerts', 'alert_detail') }}"><i class="bi bi-exclamation-octagon-fill"></i><span class="nav-text">Alerts</span></a></li>
+                    <li><a href="{{ url_for('correlations') }}" class="nav-item-link {{ 'active' if request.endpoint in ('correlations', 'correlation_detail') }}"><i class="bi bi-diagram-3-fill"></i><span class="nav-text">Incidents</span>{% if nav_new_incidents %}<span class="nav-pill">{{ nav_new_incidents }}</span>{% endif %}</a></li>
+                    <li><a href="{{ url_for('mitre_matrix') }}" class="nav-item-link {{ 'active' if request.endpoint == 'mitre_matrix' }}"><i class="bi bi-bullseye"></i><span class="nav-text">ATT&amp;CK Matrix</span></a></li>
+                    <li><a href="{{ url_for('rules') }}" class="nav-item-link {{ 'active' if request.endpoint == 'rules' }}"><i class="bi bi-shield-check"></i><span class="nav-text">Sigma Rules</span></a></li>
+                </ul>
+
+                <div class="nav-label">Data</div>
+                <ul class="nav-list">
+                    <li><a href="{{ url_for('ingest') }}" class="nav-item-link {{ 'active' if request.endpoint == 'ingest' }}"><i class="bi bi-cloud-arrow-up-fill"></i><span class="nav-text">Log Ingestion</span></a></li>
+                </ul>
+
+                {% if current_user.role == 'admin' %}
+                <div class="nav-label">Administration</div>
+                <ul class="nav-list">
+                    <li><a href="{{ url_for('users') }}" class="nav-item-link {{ 'active' if request.endpoint == 'users' }}"><i class="bi bi-people-fill"></i><span class="nav-text">Users</span></a></li>
+                    <li><a href="{{ url_for('audit') }}" class="nav-item-link {{ 'active' if request.endpoint == 'audit' }}"><i class="bi bi-journal-check"></i><span class="nav-text">Audit Log</span></a></li>
+                    <li><a href="{{ url_for('settings') }}" class="nav-item-link {{ 'active' if request.endpoint == 'settings' }}"><i class="bi bi-gear-fill"></i><span class="nav-text">Settings</span></a></li>
                 </ul>
                 {% endif %}
+                {% endif %}
             </div>
+            <div class="sidebar-footer">{{ app_title }}<br>© Abazar Adam · MIT</div>
         </nav>
 
-        <!-- Main Content area -->
+        <!-- Main content area -->
         <div id="content">
-            <!-- Topbar -->
             <header class="topbar">
-                <div class="d-flex align-items-center">
-                    <button id="sidebarToggle" class="topbar-btn me-3">
-                        <i class="bi bi-list"></i>
-                    </button>
-                    <div class="d-none d-md-block">
-                        <span class="text-bright small">Overview / </span>
-                        <span class="fw-bold">{% block page_title %}Dashboard{% endblock %}</span>
-                    </div>
+                <div class="d-flex align-items-center gap-2">
+                    {% if current_user.is_authenticated %}
+                    <button id="sidebarToggle" class="topbar-btn" aria-label="Toggle sidebar"><i class="bi bi-layout-sidebar-inset"></i></button>
+                    {% endif %}
+                    <div class="crumbs d-none d-md-block">Overview / <strong>{% block page_title %}Dashboard{% endblock %}</strong></div>
                 </div>
 
-                <div class="topbar-icons">
+                {% if current_user.is_authenticated %}
+                <form class="global-search" action="{{ url_for('alerts') }}" method="get" role="search">
+                    <i class="bi bi-search"></i>
+                    <input id="globalSearch" type="search" name="q" placeholder="Search alerts, hosts, commands…" autocomplete="off" aria-label="Search alerts">
+                    <kbd>/</kbd>
+                </form>
+
+                <div class="d-flex align-items-center gap-1">
+                    <button class="topbar-btn wide btn-ghost d-none d-sm-inline-flex" data-action="scan" data-reload="0" title="Scan the monitored folder for new log files" style="border:1px solid var(--border)">
+                        <i class="bi bi-lightning-charge-fill text-warning"></i> <span class="d-none d-xl-inline">Scan now</span>
+                    </button>
 
                     <div class="dropdown">
-                        <button class="topbar-btn position-relative dropdown-toggle-split" id="notifDropdown"
-                            data-bs-toggle="dropdown" aria-expanded="false">
-                            <i class="bi bi-bell"></i>
-                            <span
-                                class="position-absolute top-0 start-100 translate-middle p-1 bg-danger border border-light rounded-circle d-none"
-                                id="notifBadge">
-                                <span class="visually-hidden">New notifications</span>
-                            </span>
+                        <button class="topbar-btn" id="notifDropdown" data-bs-toggle="dropdown" data-bs-auto-close="outside" aria-expanded="false" aria-label="Notifications">
+                            <i class="bi bi-bell"></i><span class="notif-dot d-none" id="notifBadge"></span>
                         </button>
-                        <div class="dropdown-menu dropdown-menu-dark dropdown-menu-end shadow border-0 mt-3 p-0"
-                            style="width: 320px;" aria-labelledby="notifDropdown">
-                            <div
-                                class="p-3 border-bottom border-secondary d-flex justify-content-between align-items-center">
-                                <h6 class="mb-0 fw-bold">Notifications</h6>
-                                <button class="btn btn-link btn-sm text-accent p-0 text-decoration-none"
-                                    id="markRead">Mark all read</button>
+                        <div class="dropdown-menu dropdown-menu-end p-0 mt-2" style="width:340px" aria-labelledby="notifDropdown">
+                            <div class="px-3 py-2 border-bottom d-flex justify-content-between align-items-center">
+                                <strong class="small">Notifications</strong>
+                                <span>
+                                    <button class="btn btn-link btn-sm text-accent p-0 me-2" id="markRead">Mark read</button>
+                                    <button class="btn btn-link btn-sm text-faint p-0" id="clearNotifs">Clear</button>
+                                </span>
                             </div>
-                            <div id="notifList" style="max-height: 400px; overflow-y: auto;">
-                                <div class="p-4 text-center text-bright small">Loading notifications...</div>
+                            <div id="notifList" style="max-height:380px;overflow-y:auto">
+                                <div class="empty py-4 small">Loading…</div>
                             </div>
-                            <div class="p-2 border-top border-secondary text-center">
-                                <a href="#" class="text-bright small text-decoration-none">View All Detections</a>
-                            </div>
+                            <div class="p-2 border-top text-center"><a href="{{ url_for('alerts', status='new') }}" class="small">View new alerts</a></div>
                         </div>
                     </div>
 
                     <div class="dropdown">
-                        <button class="topbar-btn d-flex align-items-center gap-2 dropdown-toggle" id="userMenu"
-                            data-bs-toggle="dropdown">
-                            <i class="bi bi-person-circle"></i>
-                            <span class="d-none d-sm-inline small fw-semibold">{% if current_user.is_authenticated %}{{
-                                current_user.username }}{% else %}Guest{% endif %}</span>
+                        <button class="topbar-btn wide" id="userMenu" data-bs-toggle="dropdown" aria-expanded="false">
+                            <span class="avatar" style="width:28px;height:28px;font-size:.72rem">{{ current_user.username[:1]|upper }}</span>
+                            <span class="d-none d-sm-inline small fw-semibold">{{ current_user.username }}</span>
+                            <i class="bi bi-chevron-down small"></i>
                         </button>
-                        <ul class="dropdown-menu dropdown-menu-dark dropdown-menu-end shadow border-0 mt-3"
-                            aria-labelledby="userMenu">
-                            {% if current_user.is_authenticated %}
-                            <li>
-                                <h6 class="dropdown-header">Logged in as {{ current_user.role|capitalize }}</h6>
-                            </li>
-                            <li>
-                                <hr class="dropdown-divider border-secondary">
-                            </li>
-                            <li><a class="dropdown-item" href="{{ url_for('profile') }}"><i
-                                        class="bi bi-person me-2"></i> Profile</a></li>
-                            <li><a class="dropdown-item" href="{{ url_for('logout') }}"><i
-                                        class="bi bi-box-arrow-right me-2"></i> Logout</a></li>
-                            {% else %}
-                            <li><a class="dropdown-item" href="{{ url_for('login') }}"><i
-                                        class="bi bi-box-arrow-in-right me-2"></i> Login</a></li>
-                            {% endif %}
+                        <ul class="dropdown-menu dropdown-menu-end mt-2" aria-labelledby="userMenu" style="min-width:220px">
+                            <li><h6 class="dropdown-header text-capitalize">{{ current_user.role }} account</h6></li>
+                            <li><a class="dropdown-item" href="{{ url_for('profile') }}"><i class="bi bi-person me-2"></i>Profile &amp; password</a></li>
+                            {% if current_user.role == 'admin' %}<li><a class="dropdown-item" href="{{ url_for('settings') }}"><i class="bi bi-gear me-2"></i>Settings</a></li>{% endif %}
+                            <li><hr class="dropdown-divider"></li>
+                            <li><a class="dropdown-item" href="{{ url_for('logout') }}"><i class="bi bi-box-arrow-right me-2"></i>Sign out</a></li>
                         </ul>
                     </div>
                 </div>
+                {% endif %}
             </header>
 
-            <!-- Main view -->
-            <main class="p-4 p-md-5">
+            <main class="page">
+                {% if default_password_warning %}
+                <div class="alert alert-warning d-flex align-items-center gap-3 mb-4" role="alert">
+                    <i class="bi bi-exclamation-triangle-fill fs-5"></i>
+                    <div class="flex-grow-1"><strong>Default admin password in use.</strong> Change it now to secure this instance.</div>
+                    <a href="{{ url_for('profile') }}" class="btn btn-sm btn-outline-warning">Change password</a>
+                </div>
+                {% endif %}
                 {% block content %}{% endblock %}
             </main>
 
-            <!-- Footer -->
-            <footer class="px-4 px-md-5 py-4 border-top border-secondary-subtle">
-                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
-                    <p class="text-bright small mb-0">CyberThreatX v1.1</p>
-                    <div class="d-flex gap-3">
-                        <a href="#" class="text-bright small text-decoration-none hover-accent">API Docs</a>
-                        <a href="#" class="text-bright small text-decoration-none hover-accent">Support</a>
-                    </div>
-                </div>
+            <footer class="app-footer d-flex justify-content-between flex-wrap gap-2">
+                <span>{{ app_title }} · Detection engine: {{ 'Sigma + anomaly scoring' }}</span>
+                <span class="d-flex gap-3">
+                    <a href="https://github.com/AbazarAdam/CyberThreatX" target="_blank" rel="noopener"><i class="bi bi-github me-1"></i>GitHub</a>
+                    <a href="https://attack.mitre.org/" target="_blank" rel="noopener">MITRE ATT&amp;CK</a>
+                    <a href="/health" target="_blank">Health</a>
+                </span>
             </footer>
         </div>
     </div>
 
-    <!-- Bootstrap JS -->
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+    <!-- Flash messages become toasts -->
+    <div id="flashData" hidden>
+        {% with messages = get_flashed_messages(with_categories=true) %}
+        {% for category, message in messages %}<span data-type="{{ {'danger': 'error', 'message': 'info'}.get(category, category) }}" data-msg="{{ message }}"></span>{% endfor %}
+        {% endwith %}
+    </div>
 
-    <!-- Custom JS -->
+    <!-- Confirm dialog -->
+    <div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered modal-sm">
+            <div class="modal-content">
+                <div class="modal-body p-4 text-center">
+                    <i class="bi bi-question-circle fs-1 text-accent"></i>
+                    <p class="mt-3 mb-4" id="confirmMessage"></p>
+                    <div class="d-flex gap-2 justify-content-center">
+                        <button class="btn btn-ghost" data-bs-dismiss="modal">Cancel</button>
+                        <button class="btn btn-primary" id="confirmOk">Confirm</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="{{ url_for('static', filename='vendor/bootstrap.bundle.min.js') }}"></script>
+    <script src="{{ url_for('static', filename='vendor/chart.umd.min.js') }}"></script>
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
-
     {% block extra_js %}{% endblock %}
     {% block modals %}{% endblock %}
 </body>

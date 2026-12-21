@@ -1,270 +1,247 @@
 {% extends "base.html" %}
+{% from '_macros.html' import sev, status, technique, empty with context %}
 
 {% block title %}Dashboard | {{ app_title }}{% endblock %}
 {% block page_title %}Security Overview{% endblock %}
 
 {% block content %}
-<div class="row g-4 mb-4">
-    <!-- Header Summary -->
-    <div class="col-12 d-flex justify-content-between align-items-center">
-        <div>
-            <h2 class="fw-bold mb-1">Welcome back, {{ current_user.username }}</h2>
-            <p class="text-bright small">Here's what's happening in your environment today.</p>
+<div class="page-head">
+    <div>
+        <h1>Welcome back, {{ current_user.username }}</h1>
+        <p>Here's what is happening in your environment.
+            <span class="text-faint">Last updated <span id="lastUpdated">just now</span></span></p>
+    </div>
+    <div class="d-flex gap-2 flex-wrap">
+        <div class="form-check form-switch d-flex align-items-center gap-2 me-2 mb-0" title="Refresh the dashboard automatically">
+            <input class="form-check-input mt-0" type="checkbox" role="switch" id="autoRefresh" {{ 'checked' if refresh_seconds }}>
+            <label class="form-check-label small text-dim" for="autoRefresh">Auto-refresh</label>
         </div>
-        <div class="d-flex gap-2">
-            <button class="btn btn-outline-secondary btn-sm" onclick="location.reload();">
-                <i class="bi bi-arrow-clockwise me-1"></i> Refresh
-            </button>
-            <button class="btn btn-primary btn-sm" id="btnScanDashboard">
-                <i class="bi bi-lightning-charge-fill me-1 text-warning"></i> Scan Now
-            </button>
-        </div>
+        <a href="{{ url_for('ingest') }}" class="btn btn-ghost btn-sm"><i class="bi bi-cloud-arrow-up me-1"></i>Upload logs</a>
+        <button class="btn btn-primary btn-sm" data-action="scan" data-reload="1"><i class="bi bi-lightning-charge-fill me-1"></i>Scan now</button>
     </div>
 </div>
 
-<!-- Statistics Cards -->
-<div class="row g-4 mb-4">
-    <div class="col-md-6 col-lg-3">
-        <div class="card stat-card border-0">
-            <div class="stat-value text-accent">{{ stats.total_alerts }}</div>
-            <div class="stat-label">Total Alerts</div>
-            <i class="bi bi-shield-exclamation stat-icon"></i>
-        </div>
-    </div>
-    <div class="col-md-6 col-lg-3">
-        <div class="card stat-card border-0">
-            <div class="stat-value text-danger">{{ stats.alerts_by_severity.get('high', 0) }}</div>
-            <div class="stat-label">High Severity</div>
-            <i class="bi bi-fire stat-icon text-danger"></i>
-        </div>
-    </div>
-    <div class="col-md-6 col-lg-3">
-        <div class="card stat-card border-0">
-            <div class="stat-value text-warning">{{ stats.alerts_by_severity.get('medium', 0) }}</div>
-            <div class="stat-label">Last 24 Hours</div>
-            <i class="bi bi-activity stat-icon text-warning"></i>
-        </div>
-    </div>
-    <div class="col-md-6 col-lg-3">
-        <div class="card stat-card border-0"
-            style="background: linear-gradient(135deg, rgba(0, 255, 157, 0.05), rgba(0, 212, 255, 0.05)); border: 1px solid rgba(0, 255, 157, 0.1) !important;">
-            <div class="d-flex justify-content-between align-items-center">
-                <div>
-                    <div
-                        class="stat-value {% if rule_health.status == 'Healthy' %}text-accent{% else %}text-warning{% endif %}">
-                        {{ rule_health.count }}</div>
-                    <div class="stat-label">Sigma Rules</div>
-                </div>
-                <div class="text-end">
-                    <span
-                        class="badge {% if rule_health.status == 'Healthy' %}bg-success-subtle text-success{% else %}bg-warning-subtle text-warning{% endif %} border-0 px-2 py-1">
-                        {{ rule_health.status }}
-                    </span>
-                </div>
-            </div>
-            <i class="bi bi-check2-circle stat-icon text-accent"></i>
-        </div>
+<div class="card mb-4" data-scan-progress style="display:none">
+    <div class="card-body py-3">
+        <div class="d-flex justify-content-between small mb-2"><span data-scan-label>Scanning…</span></div>
+        <div class="progress"><div class="progress-bar" style="width:0%"></div></div>
     </div>
 </div>
 
-<div class="row g-4">
-    <!-- Charts Section -->
+<!-- KPIs -->
+<div class="row g-3 mb-4">
+    <div class="col-6 col-xl-2"><div class="card kpi" style="--kpi:var(--accent)">
+        <div class="kpi-label"><i class="bi bi-shield-exclamation"></i>Total alerts</div>
+        <div class="kpi-value" data-kpi="total_alerts">{{ stats.total_alerts }}</div>
+        <div class="kpi-sub"><span data-kpi="alerts_last_24h">{{ stats.alerts_last_24h }}</span> in last 24h</div></div></div>
+    <div class="col-6 col-xl-2"><div class="card kpi" style="--kpi:var(--sev-medium)">
+        <div class="kpi-label"><i class="bi bi-inbox-fill"></i>Open alerts</div>
+        <div class="kpi-value" data-kpi="open_alerts">{{ stats.open_alerts }}</div>
+        <div class="kpi-sub"><span data-kpi="new">{{ stats.by_status.get('new', 0) }}</span> new · {{ stats.by_status.get('in_progress', 0) }} active</div></div></div>
+    <div class="col-6 col-xl-2"><div class="card kpi" style="--kpi:var(--sev-critical)">
+        <div class="kpi-label"><i class="bi bi-fire"></i>Critical / High</div>
+        <div class="kpi-value" data-kpi="critical_high">{{ stats.critical_high }}</div>
+        <div class="kpi-sub">need prompt attention</div></div></div>
+    <div class="col-6 col-xl-2"><div class="card kpi" style="--kpi:var(--accent-2)">
+        <div class="kpi-label"><i class="bi bi-pc-display"></i>Hosts affected</div>
+        <div class="kpi-value" data-kpi="hosts">{{ stats.hosts }}</div>
+        <div class="kpi-sub">avg score {{ stats.avg_score }}/10</div></div></div>
+    <div class="col-6 col-xl-2"><div class="card kpi" style="--kpi:#c9b8ff">
+        <div class="kpi-label"><i class="bi bi-diagram-3-fill"></i>Open incidents</div>
+        <div class="kpi-value" data-kpi="open_incidents">{{ stats.open_incidents }}</div>
+        <div class="kpi-sub"><a href="{{ url_for('correlations') }}">View incidents →</a></div></div></div>
+    <div class="col-6 col-xl-2"><div class="card kpi" style="--kpi:{{ 'var(--ok)' if rule_health.status == 'Healthy' else 'var(--sev-medium)' }}">
+        <div class="kpi-label"><i class="bi bi-shield-check"></i>Sigma rules</div>
+        <div class="kpi-value">{{ rule_health.count }}</div>
+        <div class="kpi-sub">{{ rule_health.status }}</div></div></div>
+</div>
+
+<!-- Timeline + severity -->
+<div class="row g-3 mb-3">
     <div class="col-lg-8">
-        <div class="card h-100" style="position: relative; z-index: 10;">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <span class="text-white-force"><i class="bi bi-bar-chart-fill text-accent me-2"></i> Threats by
-                    Severity</span>
-                <div class="dropdown">
-                    <button class="btn btn-sm text-bright" data-bs-toggle="dropdown"><i
-                            class="bi bi-three-dots-vertical"></i></button>
-                    <ul class="dropdown-menu dropdown-menu-dark">
-                        <li><a class="dropdown-item dropdown-item-green" href="/export/alerts/csv">Download CSV</a></li>
-                        <li><a class="dropdown-item dropdown-item-green" href="/alerts">View Full Report</a></li>
-                    </ul>
-                </div>
-            </div>
-            <div class="card-body p-4">
-                <div style="height: 300px;">
-                    <canvas id="severityChart"></canvas>
-                </div>
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-graph-up"></i>Detections over time</h6>
+                <div class="dropdown"><button class="btn btn-ghost btn-sm" data-bs-toggle="dropdown" aria-label="Chart actions"><i class="bi bi-three-dots-vertical"></i></button>
+                    <ul class="dropdown-menu dropdown-menu-end">
+                        <li><a class="dropdown-item" href="{{ url_for('export_alerts_csv') }}"><i class="bi bi-filetype-csv me-2"></i>Export all as CSV</a></li>
+                        <li><a class="dropdown-item" href="{{ url_for('alerts') }}"><i class="bi bi-list-ul me-2"></i>Open full alert list</a></li>
+                    </ul></div></div>
+            <div class="card-body">
+                {% if stats.timeline %}<div class="chart-box"><canvas id="timelineChart"></canvas></div>
+                {% else %}{{ empty('bar-chart', 'No detections yet', 'Scan the monitored folder or upload a log file to see activity here.') }}{% endif %}
             </div>
         </div>
     </div>
-
-    <!-- Top Rules -->
     <div class="col-lg-4">
         <div class="card h-100">
-            <div class="card-header border-0 pb-0">
-                <h6 class="fw-bold mb-3 text-white-force"><i class="bi bi-list-stars text-accent me-2"></i> Top
-                    Detection Rules</h6>
-            </div>
-            <div class="card-body">
-                {% if stats.top_rules %}
-                <div class="list-group list-group-flush bg-transparent">
-                    {% for rule_name, count in stats.top_rules %}
-                    <div class="list-group-item bg-transparent border-0 px-0 mb-2">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <span class="text-white-force fw-semibold small">{{ rule_name }}</span>
-                            <span class="text-accent fw-bold">{{ count }}</span>
-                        </div>
-                        <div class="progress" style="height: 4px; background: var(--border-color);">
-                            <div class="progress-bar bg-accent" role="progressbar"
-                                style="width: {{ (count / stats.total_alerts * 100)|round if stats.total_alerts > 0 else 0 }}%;">
-                            </div>
-                        </div>
-                    </div>
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-pie-chart-fill"></i>Severity mix</h6></div>
+            <div class="card-body d-flex flex-column justify-content-center">
+                {% if stats.total_alerts %}
+                <div class="chart-box" style="height:200px"><canvas id="severityChart"></canvas></div>
+                <div class="d-flex justify-content-center gap-3 mt-3 flex-wrap small">
+                    {% for s in ['critical', 'high', 'medium', 'low'] %}
+                    <a href="{{ url_for('alerts', severity=s) }}" class="d-flex align-items-center gap-2 text-dim"><span class="badge badge-sev sev-{{ s }} p-0" style="background:none;border:0">{{ '' }}</span>{{ s|title }} <strong class="text-white">{{ stats.alerts_by_severity.get(s, 0) }}</strong></a>
                     {% endfor %}
                 </div>
-                {% else %}
-                <div class="text-center py-5">
-                    <i class="bi bi-inbox text-bright display-4"></i>
-                    <p class="text-bright mt-3">No detections recorded yet.</p>
-                </div>
-                {% endif %}
-            </div>
-        </div>
-    </div>
-
-    <!-- Recent Alerts -->
-    <div class="col-12">
-        <div class="card">
-            <div class="card-header d-flex justify-content-between align-items-center">
-                <span class="text-white-force"><i class="bi bi-clock-history text-accent me-2"></i> Recent Security
-                    Alerts</span>
-                <a href="/alerts" class="text-accent text-decoration-none small">View all alerts <i
-                        class="bi bi-arrow-right ms-1"></i></a>
-            </div>
-            <div class="card-body p-0">
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead>
-                            <tr>
-                                <th>Timestamp</th>
-                                <th>Incident / Rule</th>
-                                <th>Severity</th>
-                                <th>Computer</th>
-                                <th>ATT&CK</th>
-                                <th class="text-end">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for alert in recent_alerts %}
-                            <tr>
-                                <td class="timestamp-contrast small">{{ alert.timestamp[5:19] }}</td>
-                                <td>
-                                    <div class="fw-bold text-main">{{ alert.rule_name }}</div>
-                                    <div class="text-bright x-small">ID: {{ alert.id }}</div>
-                                </td>
-                                <td>
-                                    <span class="badge severity-{{ alert.severity }}">
-                                        {{ alert.severity.upper() }}
-                                    </span>
-                                </td>
-                                <td class="text-main small">{{ alert.computer }}</td>
-                                <td>
-                                    {% if alert.mitre_technique %}
-                                    <span class="badge bg-secondary-subtle text-bright border border-secondary-subtle">
-                                        {{ alert.mitre_technique }}
-                                    </span>
-                                    {% else %}
-                                    <span class="text-bright">-</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-end">
-                                    <a href="/alert/{{ alert.id }}" class="btn btn-sm btn-outline-secondary border-0">
-                                        <i class="bi bi-chevron-right"></i>
-                                    </a>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-                {% if not recent_alerts %}
-                <div class="text-center py-5">
-                    <p class="text-bright">No alerts found</p>
-                </div>
-                {% endif %}
+                {% else %}{{ empty('pie-chart', 'Nothing to chart yet') }}{% endif %}
             </div>
         </div>
     </div>
 </div>
 
-<style>
-    .x-small {
-        font-size: 0.65rem;
-    }
+<!-- Tactics / hosts / rules -->
+<div class="row g-3 mb-3">
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-bullseye"></i>ATT&amp;CK tactics</h6><a class="small" href="{{ url_for('mitre_matrix') }}">Matrix →</a></div>
+            <div class="card-body">
+                {% if stats.by_tactic %}
+                {% set tmax = stats.by_tactic[0][1] %}
+                {% for slug, n in stats.by_tactic[:7] %}
+                <a href="{{ url_for('alerts', tactic=slug) if slug != 'unclassified' else url_for('alerts') }}" class="d-block mb-3 text-reset">
+                    <div class="d-flex justify-content-between small mb-1"><span>{{ tactic_label(slug) }}</span><strong>{{ n }}</strong></div>
+                    <div class="stat-bar"><span style="width:{{ (n / tmax * 100)|round }}%;--c:var(--accent-2)"></span></div>
+                </a>
+                {% endfor %}
+                {% else %}{{ empty('bullseye', 'No tactics observed') }}{% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-pc-display-horizontal"></i>Riskiest hosts</h6></div>
+            <div class="card-body">
+                {% if stats.top_hosts %}
+                {% for h in stats.top_hosts %}
+                <a href="{{ url_for('alerts', computer=h.computer) }}" class="d-flex align-items-center gap-3 py-2 text-reset {{ 'border-top' if not loop.first }}" style="border-color:var(--border-soft)!important">
+                    <div class="avatar" style="border-radius:10px;background:var(--surface-3);color:var(--accent)"><i class="bi bi-pc-display"></i></div>
+                    <div class="flex-grow-1 min-w-0"><div class="cell-title text-truncate">{{ h.computer }}</div>
+                        <div class="cell-sub">{{ h.n }} alerts · peak score {{ h.max_score }}</div></div>
+                    {% if h.severe %}<span class="badge badge-sev sev-high">{{ h.severe }} high</span>{% endif %}
+                </a>
+                {% endfor %}
+                {% else %}{{ empty('pc-display', 'No hosts yet') }}{% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-4">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-list-stars"></i>Top detection rules</h6><a class="small" href="{{ url_for('rules') }}">Rules →</a></div>
+            <div class="card-body">
+                {% if stats.top_rules %}
+                {% for rule_name, count in stats.top_rules %}
+                <a href="{{ url_for('alerts', rule_name=rule_name) }}" class="d-block mb-3 text-reset">
+                    <div class="d-flex justify-content-between small mb-1"><span class="text-truncate pe-2">{{ rule_name }}</span><strong class="text-accent">{{ count }}</strong></div>
+                    <div class="stat-bar"><span style="width:{{ (count / stats.total_alerts * 100)|round if stats.total_alerts else 0 }}%"></span></div>
+                </a>
+                {% endfor %}
+                {% else %}{{ empty('inbox', 'No detections recorded yet') }}{% endif %}
+            </div>
+        </div>
+    </div>
+</div>
 
-    .bg-accent {
-        background-color: var(--accent-primary) !important;
-    }
-</style>
+<!-- Incidents + recent alerts -->
+<div class="row g-3">
+    <div class="col-xl-4">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-diagram-3-fill"></i>Latest incidents</h6><a class="small" href="{{ url_for('correlations') }}">All →</a></div>
+            <div class="card-body">
+                {% for c in incidents %}
+                <a href="{{ url_for('correlation_detail', corr_id=c.id) }}" class="d-block py-2 text-reset {{ 'border-top' if not loop.first }}" style="border-color:var(--border-soft)!important">
+                    <div class="d-flex justify-content-between align-items-center mb-1">{{ sev(c.severity) }}<span class="cell-sub">{{ c.end_time|ago }}</span></div>
+                    <div class="cell-title">{{ c.correlation_name }}</div>
+                    <div class="cell-sub">{{ c.description }}</div>
+                </a>
+                {% else %}{{ empty('shield-check', 'No incidents', 'Related alerts are grouped here automatically.') }}{% endfor %}
+            </div>
+        </div>
+    </div>
+    <div class="col-xl-8">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-clock-history"></i>Recent alerts</h6><a class="small" href="{{ url_for('alerts') }}">View all <i class="bi bi-arrow-right"></i></a></div>
+            <div class="table-responsive">
+                <table class="table table-hover">
+                    <thead><tr><th>Detected</th><th>Rule</th><th>Severity</th><th>Host</th><th>ATT&amp;CK</th></tr></thead>
+                    <tbody>
+                        {% for a in recent_alerts %}
+                        <tr class="row-link" data-href="{{ url_for('alert_detail', alert_id=a.id) }}">
+                            <td class="ts">{{ a.created_at|ago }}</td>
+                            <td><div class="cell-title">{{ a.rule_name }}</div><div class="cell-sub">#{{ a.id }} · {{ status_labels.get(a.status, a.status) }}</div></td>
+                            <td>{{ sev(a.severity) }}</td>
+                            <td class="small">{{ a.computer }}</td>
+                            <td>{{ technique(a.mitre_technique) }}</td>
+                        </tr>
+                        {% else %}
+                        <tr><td colspan="5">{{ empty('search', 'No alerts found', 'Run a scan or upload a log file to get started.') }}</td></tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
 <script>
-    document.addEventListener('DOMContentLoaded', function () {
-        // Severity Distribution Chart
-        const ctx = document.getElementById('severityChart').getContext('2d');
+(function () {
+    const SEV = { critical: '#ff4d7e', high: '#ff8a4c', medium: '#f5b83d', low: '#4cc3ff' };
+    const TACTICS = {{ tactic_names|tojson }};
+    let data = {{ stats|tojson }};
+    let timeline, severity;
 
-        // Define gradients
-        const gradientHigh = ctx.createLinearGradient(0, 0, 0, 300);
-        gradientHigh.addColorStop(0, 'rgba(255, 62, 62, 0.4)');
-        gradientHigh.addColorStop(1, 'rgba(255, 62, 62, 0.1)');
+    function sevData(d) { return ['critical', 'high', 'medium', 'low'].map(k => (d.alerts_by_severity || {})[k] || 0); }
 
-        const gradientMed = ctx.createLinearGradient(0, 0, 0, 300);
-        gradientMed.addColorStop(0, 'rgba(255, 193, 7, 0.4)');
-        gradientMed.addColorStop(1, 'rgba(255, 193, 7, 0.1)');
-
-        const gradientLow = ctx.createLinearGradient(0, 0, 0, 300);
-        gradientLow.addColorStop(0, 'rgba(0, 212, 255, 0.4)');
-        gradientLow.addColorStop(1, 'rgba(0, 212, 255, 0.1)');
-
-        new Chart(ctx, {
-            type: 'bar',
-            data: {
-                labels: ['High', 'Medium', 'Low'],
-                datasets: [{
-                    label: 'Alerts',
-                    data: [
-                        {{ stats.alerts_by_severity.get('high', 0) }},
-                {{ stats.alerts_by_severity.get('medium', 0) }},
-                        {{ stats.alerts_by_severity.get('low', 0) }}
-                    ],
-        backgroundColor: [gradientHigh, gradientMed, gradientLow],
-        borderColor: ['#ff3e3e', '#ffc107', '#00d4ff'],
-        borderWidth: 2,
-        borderRadius: 5,
-        barPercentage: 0.6
-                }]
-            },
-        options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-            legend: { display: false },
-            tooltip: {
-                enabled: true,
-                backgroundColor: '#161b22',
-                titleColor: '#c9d1d9',
-                bodyColor: '#8b949e',
-                borderColor: '#30363d',
-                borderWidth: 1,
-                padding: 10,
-                displayColors: false
+    function drawTimeline() {
+        const el = document.getElementById('timelineChart'); if (!el) return;
+        const labels = data.timeline.map(t => t.day.slice(5));
+        const ds = ['critical', 'high', 'medium', 'low'].map(k => ({
+            label: k[0].toUpperCase() + k.slice(1), data: data.timeline.map(t => t[k]),
+            backgroundColor: SEV[k], borderRadius: 4, borderSkipped: false, maxBarThickness: 34
+        }));
+        if (timeline) { timeline.data.labels = labels; timeline.data.datasets.forEach((d, i) => d.data = ds[i].data); timeline.update(); return; }
+        timeline = new Chart(el, {
+            type: 'bar', data: { labels, datasets: ds },
+            options: {
+                responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, padding: 18 } } },
+                scales: { x: { stacked: true, grid: { display: false } }, y: { stacked: true, beginAtZero: true, ticks: { precision: 0 } } }
             }
-        },
-        scales: {
-            y: {
-                grid: { color: 'rgba(48, 54, 61, 0.5)' },
-                ticks: { stepSize: 1 }
-            },
-            x: {
-                grid: { display: false }
-            }
-        }
-    }
         });
-    });
+    }
+
+    function drawSeverity() {
+        const el = document.getElementById('severityChart'); if (!el) return;
+        const vals = sevData(data);
+        if (severity) { severity.data.datasets[0].data = vals; severity.update(); return; }
+        severity = new Chart(el, {
+            type: 'doughnut',
+            data: { labels: ['Critical', 'High', 'Medium', 'Low'], datasets: [{ data: vals, backgroundColor: Object.values(SEV), borderColor: '#111822', borderWidth: 3, hoverOffset: 6 }] },
+            options: { responsive: true, maintainAspectRatio: false, cutout: '68%', plugins: { legend: { display: false } } }
+        });
+    }
+    drawTimeline(); drawSeverity();
+
+    /* auto refresh: update KPI numbers and charts without reloading */
+    const toggle = document.getElementById('autoRefresh');
+    const every = {{ refresh_seconds or 30 }} * 1000;
+    let timer = null;
+    async function refresh() {
+        try {
+            const r = await fetch('/api/dashboard', { credentials: 'same-origin' });
+            if (!r.ok) return;
+            data = await r.json();
+            const v = { total_alerts: data.total_alerts, alerts_last_24h: data.alerts_last_24h, open_alerts: data.open_alerts,
+                new: (data.by_status || {}).new || 0, critical_high: data.critical_high, hosts: data.hosts, open_incidents: data.open_incidents };
+            document.querySelectorAll('[data-kpi]').forEach(el => { if (v[el.dataset.kpi] !== undefined) el.textContent = v[el.dataset.kpi]; });
+            drawTimeline(); drawSeverity();
+            document.getElementById('lastUpdated').textContent = new Date().toLocaleTimeString();
+        } catch (e) { /* offline - keep the current view */ }
+    }
+    function sync() { clearInterval(timer); if (toggle.checked) timer = setInterval(refresh, every); }
+    toggle.addEventListener('change', sync); sync();
+    document.getElementById('lastUpdated').textContent = new Date().toLocaleTimeString();
+})();
 </script>
 {% endblock %}

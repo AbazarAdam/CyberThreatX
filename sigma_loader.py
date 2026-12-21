@@ -6,6 +6,7 @@ Recursively loads Sigma rules from YAML files.
 import os
 import yaml
 import logging
+import re
 from pathlib import Path
 from typing import List, Dict, Any
 from sigma.rule import SigmaRule
@@ -19,6 +20,73 @@ logging.basicConfig(
     datefmt=config.LOG_DATEFMT
 )
 logger = logging.getLogger(__name__)
+
+_TECHNIQUE_TAG = re.compile(r'^attack\.(t\d{4}(?:\.\d{3})?)$', re.IGNORECASE)
+
+
+def _extract_attack_tags(tags, title=''):
+    """Splits Sigma ``attack.*`` tags into technique IDs and tactic slugs.
+
+    Example: ``attack.t1059.001`` -> ``T1059.001`` and ``attack.execution`` -> ``execution``.
+    Tactics are inferred from the technique catalogue when a rule has no tactic tag.
+    """
+    import mitre
+    techniques, tactics = [], []
+    for tag in tags or []:
+        tag_str = str(tag).strip().lower()
+        m = _TECHNIQUE_TAG.match(tag_str)
+        if m:
+            techniques.append(m.group(1).upper())
+        elif tag_str.startswith('attack.') and tag_str != 'attack.generated':
+            slug = tag_str[len('attack.'):].replace('-', '_')
+            if slug in mitre.TACTIC_NAMES:
+                tactics.append(slug)
+    if not tactics:
+        for t in techniques:
+            slug = mitre.tactic_for(t)
+            if slug and slug not in tactics:
+                tactics.append(slug)
+    if not tactics:
+        guess = _infer_tactic_from_title(title)
+        if guess:
+            tactics.append(guess)
+    return techniques, tactics
+
+
+# Ordered (keyword, tactic) hints for rules that ship without ATT&CK tactic tags.
+_TITLE_HINTS = [
+    ('clipboard', 'collection'),
+    ('empire', 'command_and_control'),
+    ('dns query', 'command_and_control'),
+    ('rare port', 'command_and_control'),
+    ('web request', 'command_and_control'),
+    ('download string', 'command_and_control'),
+    ('credential', 'credential_access'),
+    ('lateral', 'lateral_movement'),
+    ('named pipe', 'lateral_movement'),
+    ('persistence', 'persistence'),
+    ('new user', 'persistence'),
+    ('scheduled task', 'persistence'),
+    ('new service', 'persistence'),
+    ('discovery', 'discovery'),
+    ('disable', 'defense_evasion'),
+    ('evasion', 'defense_evasion'),
+    ('lolbas', 'defense_evasion'),
+    ('injection', 'defense_evasion'),
+    ('raw access', 'defense_evasion'),
+    ('obfuscation', 'defense_evasion'),
+    ('execution', 'execution'),
+    ('powershell', 'execution'),
+    ('shell', 'execution'),
+]
+
+
+def _infer_tactic_from_title(title):
+    t = (title or '').lower()
+    for keyword, tactic in _TITLE_HINTS:
+        if keyword in t:
+            return tactic
+    return None
 
 
 def load_sigma_rules(folder_path: str = "sigma_rules") -> List[SigmaRule]:
@@ -121,16 +189,7 @@ def get_rule_metadata(rule: SigmaRule) -> Dict[str, Any]:
         'yaml': getattr(rule, 'raw_yaml', '')
     }
     
-    # Extract MITRE ATT&CK techniques from tags
-    mitre_techniques = []
-    for tag in metadata['tags']:
-        tag_str = str(tag)  # Convert SigmaRuleTag to string
-        if tag_str.startswith('attack.t'):
-            # Extract technique ID (e.g., 'attack.t1059.001' -> 'T1059.001')
-            technique = tag_str.replace('attack.t', 'T').upper()
-            mitre_techniques.append(technique)
-    
-    metadata['mitre_techniques'] = mitre_techniques
+    metadata['mitre_techniques'], metadata['mitre_tactics'] = _extract_attack_tags(metadata['tags'], metadata['title'])
     
     return metadata
 
@@ -157,15 +216,7 @@ def get_rule_metadata_from_dict(rule_dict: Dict[str, Any]) -> Dict[str, Any]:
         'logsource': rule_dict.get('logsource', {})
     }
     
-    # Extract MITRE ATT&CK techniques from tags
-    mitre_techniques = []
-    for tag in metadata['tags']:
-        tag_str = str(tag)
-        if tag_str.startswith('attack.t'):
-            technique = tag_str.replace('attack.t', 'T').upper()
-            mitre_techniques.append(technique)
-    
-    metadata['mitre_techniques'] = mitre_techniques
+    metadata['mitre_techniques'], metadata['mitre_tactics'] = _extract_attack_tags(metadata['tags'], metadata['title'])
     
     return metadata
 

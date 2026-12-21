@@ -1,95 +1,80 @@
-{% extends "base.html" %}
+<!DOCTYPE html>
+<html lang="en" data-bs-theme="dark">
 
-{% block title %}Login | {{ app_title }}{% endblock %}
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in | {{ app_title }}</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2319e6a0'/%3E%3Cpath d='M16 6l8 3v6c0 5-3.4 8.6-8 11-4.6-2.4-8-6-8-11V9z' fill='%2304130d'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap.min.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='vendor/bootstrap-icons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
 
-{% block content %}
-<div class="row justify-content-center align-items-center" style="min-height: 70vh;">
-    <div class="col-md-5 col-lg-4">
-        <div class="text-center mb-4">
-            <i class="bi bi-shield-lock-fill text-accent display-4 mb-3 d-block"></i>
-            <h2 class="fw-bold text-bright">System Access</h2>
-            <p class="text-bright small">Please authenticate to access the SOC dashboard</p>
-        </div>
-
-        {# Flash messages (login errors / info) - keep styling consistent with theme #}
-        {% with messages = get_flashed_messages(with_categories=true) %}
-        {% if messages %}
-        <div class="mb-3">
-            {% for category, message in messages %}
-            <div class="alert bg-dark border border-secondary text-bright d-flex justify-content-between align-items-start" role="alert">
-                <div>
-                    {% if category == 'danger' %}
-                    <i class="bi bi-exclamation-triangle-fill text-danger me-2"></i>
-                    {% elif category == 'success' %}
-                    <i class="bi bi-check-circle-fill text-accent me-2"></i>
-                    {% else %}
-                    <i class="bi bi-info-circle-fill text-accent me-2"></i>
-                    {% endif %}
-                    <span>{{ message }}</span>
-                </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="alert" aria-label="Close"></button>
+<body>
+    <div class="auth-wrap">
+        <section class="auth-hero">
+            <div class="d-flex align-items-center gap-3">
+                <div class="brand-mark" style="width:44px;height:44px;font-size:1.4rem"><i class="bi bi-shield-lock-fill"></i></div>
+                <div class="brand-text" style="font-size:1.3rem">CyberThreatX</div>
             </div>
-            {% endfor %}
-        </div>
-        {% endif %}
-        {% endwith %}
-        <div class="card border-0 shadow-lg"
-            style="background: var(--bg-card); border-top: 3px solid var(--accent-primary) !important;">
-            <div class="card-body p-4 p-md-5">
-                <form method="POST">
-                    <div class="mb-4">
-                        <label for="username"
-                            class="form-label text-bright small fw-bold text-uppercase">Username</label>
+            <h1>Detect. Correlate.<br><span>Respond faster.</span></h1>
+            <p class="text-dim" style="max-width:34rem;font-size:1.05rem">A lightweight SOC-in-a-box: Sigma detections, ATT&amp;CK mapping, attack-chain correlation and analyst triage in one dashboard.</p>
+            <ul class="auth-feats">
+                <li><i class="bi bi-shield-check"></i>Sigma rule engine with a built-in detection library</li>
+                <li><i class="bi bi-diagram-3"></i>Automatic multi-stage incident correlation</li>
+                <li><i class="bi bi-bullseye"></i>Live MITRE ATT&amp;CK coverage matrix</li>
+                <li><i class="bi bi-cloud-arrow-up"></i>Drag-and-drop EVTX / JSON / CSV analysis</li>
+            </ul>
+        </section>
+
+        <section class="auth-panel">
+            <div class="auth-card">
+                <h2 class="fw-bold mb-1" style="letter-spacing:-.02em">Welcome back</h2>
+                <p class="text-dim mb-4">Sign in to your security console.</p>
+
+                {% with messages = get_flashed_messages(with_categories=true) %}
+                {% for category, message in messages %}
+                <div class="alert alert-{{ 'danger' if category == 'danger' else category }} py-2 small d-flex gap-2 align-items-center" role="alert">
+                    <i class="bi bi-{{ 'exclamation-octagon-fill' if category == 'danger' else 'info-circle-fill' }}"></i>{{ message }}
+                </div>
+                {% endfor %}
+                {% endwith %}
+
+                <form method="POST" action="{{ url_for('login', next=request.args.get('next')) if request.args.get('next') else url_for('login') }}" novalidate>
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="mb-3">
+                        <label for="username" class="form-label">Username</label>
                         <div class="input-group">
-                            <span class="input-group-text bg-dark border-secondary text-bright"><i
-                                    class="bi bi-person"></i></span>
-                            <input type="text" class="form-control bg-dark border-secondary text-main" id="username"
-                                name="username" placeholder="Enter username" required autofocus>
+                            <span class="input-group-text bg-transparent text-faint" style="background:var(--surface-2)!important;border-color:var(--border)"><i class="bi bi-person"></i></span>
+                            <input type="text" class="form-control" id="username" name="username" autocomplete="username" required autofocus>
                         </div>
                     </div>
-                    <div class="mb-4">
-                        <div class="d-flex justify-content-between align-items-center mb-2">
-                            <label for="password"
-                                class="form-label text-bright small fw-bold text-uppercase mb-0">Password</label>
-                            <a href="#" class="text-accent x-small text-decoration-none">Forgot?</a>
-                        </div>
+                    <div class="mb-3">
+                        <label for="password" class="form-label">Password</label>
                         <div class="input-group">
-                            <span class="input-group-text bg-dark border-secondary text-bright"><i
-                                    class="bi bi-key"></i></span>
-                            <input type="password" class="form-control bg-dark border-secondary text-main" id="password"
-                                name="password" placeholder="••••••••" required>
+                            <span class="input-group-text bg-transparent text-faint" style="background:var(--surface-2)!important;border-color:var(--border)"><i class="bi bi-key"></i></span>
+                            <input type="password" class="form-control" id="password" name="password" autocomplete="current-password" required>
+                            <button class="btn btn-ghost" type="button" id="togglePw" aria-label="Show password" style="border-color:var(--border)"><i class="bi bi-eye"></i></button>
                         </div>
                     </div>
-                    <div class="d-grid gap-2 mb-3">
-                        <button type="submit" class="btn btn-primary py-2 fw-bold shadow-sm">
-                            <i class="bi bi-box-arrow-in-right me-1"></i> Sign In
-                        </button>
+                    <div class="form-check mb-4">
+                        <input class="form-check-input" type="checkbox" id="remember" name="remember" value="1">
+                        <label class="form-check-label small text-dim" for="remember">Keep me signed in</label>
                     </div>
+                    <button type="submit" class="btn btn-primary w-100 py-2"><i class="bi bi-box-arrow-in-right me-2"></i>Sign in</button>
                 </form>
+                <p class="text-faint small text-center mt-4 mb-0">{{ app_title }} · authorised use only</p>
             </div>
-            <div class="card-footer border-0 bg-dark py-3 text-center">
-                <div class="text-bright x-small">
-                    <i class="bi bi-info-circle me-1"></i> Default: <span class="text-bright fw-bold">admin /
-                        changeme</span>
-                </div>
-            </div>
-        </div>
-
-        <div class="text-center mt-4">
-            <a href="/" class="text-bright small text-decoration-none">
-                <i class="bi bi-arrow-left me-1"></i> Return to Public View
-            </a>
-        </div>
+        </section>
     </div>
-</div>
+    <script>
+        document.getElementById('togglePw').addEventListener('click', function () {
+            const i = document.getElementById('password'), show = i.type === 'password';
+            i.type = show ? 'text' : 'password';
+            this.firstElementChild.className = 'bi bi-' + (show ? 'eye-slash' : 'eye');
+        });
+    </script>
+</body>
 
-<style>
-    .bg-dark {
-        background-color: #010409 !important;
-    }
-
-    .x-small {
-        font-size: 0.7rem;
-    }
-</style>
-{% endblock %}
+</html>

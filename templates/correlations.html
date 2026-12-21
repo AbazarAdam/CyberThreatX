@@ -1,73 +1,52 @@
 {% extends "base.html" %}
+{% from '_macros.html' import sev, status, empty, csrf with context %}
 
 {% block title %}Incidents | {{ app_title }}{% endblock %}
 {% block page_title %}Incident Management{% endblock %}
 
 {% block content %}
-<div class="correlations-theme-restore">
-    <div class="row g-4 mb-4 align-items-center">
-        <div class="col-12">
-            <h2 class="fw-bold text-main mb-1">Correlated Incidents</h2>
-            <p class="text-muted small">High-level security events derived from multiple low-level detections.</p>
-        </div>
+<div class="page-head">
+    <div>
+        <h1>Incidents</h1>
+        <p>High-level incidents derived from multiple low-level detections: attack chains, brute force and detection bursts.</p>
     </div>
+    <form method="POST" action="{{ url_for('correlations_run') }}">{{ csrf() }}
+        <button class="btn btn-primary btn-sm"><i class="bi bi-arrow-repeat me-1"></i>Run correlation now</button>
+    </form>
+</div>
 
-    <div class="row g-4">
-        <div class="col-12">
-            <div class="card border-0">
-                <div class="card-body p-0">
-                    <div class="table-responsive">
-                        <table class="table table-hover mb-0">
-                            <thead>
-                                <tr>
-                                    <th class="ps-4">Severity</th>
-                                    <th>Incident Name</th>
-                                    <th>Description</th>
-                                    <th>Status</th>
-                                    <th>Last Activity</th>
-                                    <th class="text-end pe-4">Actions</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {% for corr in correlations %}
-                                <tr>
-                                    <td class="ps-4">
-                                        <span class="badge severity-{{ corr.severity }}">
-                                            {{ corr.severity.upper() }}
-                                        </span>
-                                    </td>
-                                    <td><span class="fw-bold text-main">{{ corr.correlation_name }}</span></td>
-                                    <td class="text-bright small">{{ corr.description }}</td>
-                                    <td>
-                                        {% if corr.status == 'new' %}
-                                        <span class="badge bg-danger-subtle text-danger border-0">NEW</span>
-                                        {% else %}
-                                        <span class="badge bg-success-subtle text-success border-0">RESOLVED</span>
-                                        {% endif %}
-                                    </td>
-                                    <td class="text-muted small">{{ corr.end_time[:19] }}</td>
-                                    <td class="text-end pe-4">
-                                        <a href="{{ url_for('correlation_detail', corr_id=corr.id) }}"
-                                            class="btn btn-sm btn-outline-primary py-1 px-3">
-                                            Investigate
-                                        </a>
-                                    </td>
-                                </tr>
-                                {% else %}
-                                <tr>
-                                    <td colspan="6" class="text-center py-5">
-                                        <i class="bi bi-shield-check text-accent display-4 d-block mb-3"></i>
-                                        <p class="text-black-force">No security incidents detected.
-                                            Environment is nominal.
-                                        </p>
-                                    </td>
-                                </tr>
-                                {% endfor %}
-                            </tbody>
-                        </table>
-                    </div>
-                </div>
-            </div>
-        </div>
+<div class="mb-3 d-flex flex-wrap gap-3 align-items-center justify-content-between">
+    <div class="tab-pills">
+        <a href="{{ url_for('correlations') }}" class="{{ 'active' if not status_filter }}">All</a>
+        {% for key, label in [('new', 'New'), ('investigating', 'Investigating'), ('resolved', 'Resolved')] %}
+        <a href="{{ url_for('correlations', status=key) }}" class="{{ 'active' if status_filter == key }}">{{ label }} <span class="text-faint">{{ counts[key] }}</span></a>
+        {% endfor %}
     </div>
-    {% endblock %}
+    <div class="x-small text-faint">Rules: attack chain ≥ 2 tactics within {{ (settings.get('chain_window', '1800')|int // 60) }} min · brute force ≥ {{ settings.get('correlation_threshold', 5) }} failures within {{ settings.get('correlation_window', 300) }}s · burst ≥ {{ settings.get('burst_threshold', 10) }} repeats</div>
+</div>
+
+<div class="card">
+    {% if correlations %}
+    <div class="table-responsive">
+        <table class="table table-hover align-middle">
+            <thead><tr><th>Severity</th><th>Incident</th><th>Host</th><th>Alerts</th><th>Status</th><th>Window end</th><th></th></tr></thead>
+            <tbody>
+                {% for c in correlations %}
+                <tr class="row-link" data-href="{{ url_for('correlation_detail', corr_id=c.id) }}">
+                    <td>{{ sev(c.severity) }}</td>
+                    <td style="max-width:460px"><div class="cell-title">{{ c.correlation_name }}</div><div class="cell-sub">{{ c.description }}</div></td>
+                    <td class="small">{{ c.host or '—' }}</td>
+                    <td><span class="chip"><i class="bi bi-exclamation-octagon"></i>{{ c.alert_count }}</span></td>
+                    <td>{{ status(c.status) }}</td>
+                    <td class="ts">{{ c.end_time|ts }}</td>
+                    <td class="text-end"><a href="{{ url_for('correlation_detail', corr_id=c.id) }}" class="btn btn-sm btn-outline-primary">Investigate</a></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    {{ empty('shield-check', 'No incidents' + (' with this status' if status_filter else ' detected'), 'Environment looks nominal. Incidents appear here when related alerts cluster on a host.') }}
+    {% endif %}
+</div>
+{% endblock %}

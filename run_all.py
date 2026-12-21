@@ -15,12 +15,13 @@ def run_services():
         print("[!] config.py missing. Please copy config.example.py to config.py")
         sys.exit(1)
 
+    dashboard_proc = watcher_proc = None
     try:
         print("[*] Launching Dashboard (http://localhost:5000)...")
         dashboard_proc = subprocess.Popen([sys.executable, "dashboard.py"])
         
         print("[*] Launching Log Watcher...")
-        watcher_proc = subprocess.Popen([sys.executable, "watcher.py", "--watch-dir", "monitored_logs"])
+        watcher_proc = subprocess.Popen([sys.executable, "watcher.py"])
         
         print("\n[+] Both services are running.")
         print("[+] Press Ctrl+C to stop all services.\n")
@@ -38,8 +39,9 @@ def run_services():
     except KeyboardInterrupt:
         print("\n[!] Stopping services...")
     finally:
-        dashboard_proc.terminate()
-        watcher_proc.terminate()
+        for p in (dashboard_proc, watcher_proc):
+            if p is not None and p.poll() is None:
+                p.terminate()
         print("[+] Services stopped.")
 
 if __name__ == "__main__":

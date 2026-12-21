@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% from '_macros.html' import empty with context %}
+
+{% block title %}Log Ingestion | {{ app_title }}{% endblock %}
+{% block page_title %}Log Ingestion{% endblock %}
+
+{% block extra_css %}
+<style>
+    .dropzone { border: 2px dashed var(--border); border-radius: 14px; padding: 2.5rem 1rem; text-align: center; cursor: pointer; transition: .2s; background: var(--surface-2); }
+    .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: var(--accent-soft); }
+    .dropzone i { font-size: 2.4rem; color: var(--accent); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>Log ingestion</h1>
+        <p>Analyse Windows event logs and generic logs against your Sigma rules. Re-scanning is safe: duplicate alerts are never created.</p>
+    </div>
+</div>
+
+<div class="card mb-3" data-scan-progress style="display:none"><div class="card-body py-3">
+    <div class="small mb-2" data-scan-label>Working…</div><div class="progress"><div class="progress-bar" style="width:0%"></div></div></div></div>
+
+<div class="row g-3 mb-3">
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-cloud-arrow-up-fill"></i>Analyse a file</h6></div>
+            <div class="card-body">
+                <div class="dropzone" id="dropzone" tabindex="0" role="button" aria-label="Choose a log file to analyse">
+                    <i class="bi bi-file-earmark-arrow-up"></i>
+                    <div class="fw-semibold mt-2">Drop a log file here, or click to browse</div>
+                    <div class="small text-faint mt-1">.evtx · .json (one event per line) · .csv — up to 256 MB</div>
+                    <input type="file" id="fileInput" accept=".evtx,.json,.csv" hidden>
+                </div>
+                <div id="uploadStatus" class="small mt-3 text-dim"></div>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header"><h6 class="card-title"><i class="bi bi-folder2-open"></i>Monitored folder</h6></div>
+            <div class="card-body d-flex flex-column">
+                <p class="small text-dim mb-2">Files placed in this folder are picked up automatically by the file watcher (<code>python run_all.py</code>), or on demand with a scan.</p>
+                <div class="chip mb-3 align-self-start mono" style="white-space:normal;word-break:break-all">{{ watch_dir }}</div>
+                <a href="{{ url_for('settings') }}#general" class="small mb-3"><i class="bi bi-pencil me-1"></i>Change folder in Settings</a>
+                <div class="d-flex gap-2 flex-wrap mt-auto">
+                    <button class="btn btn-primary" data-action="scan" data-reload="1"><i class="bi bi-lightning-charge-fill me-1"></i>Scan new files</button>
+                    <button class="btn btn-ghost" data-action="scan" data-force="1" data-reload="1" title="Re-analyse every file, even ones already scanned"><i class="bi bi-arrow-repeat me-1"></i>Force re-scan all</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="card mb-3">
+    <div class="card-header"><h6 class="card-title"><i class="bi bi-files"></i>Files in folder</h6><span class="x-small text-faint">{{ files|length }} file{{ '' if files|length == 1 else 's' }}</span></div>
+    {% if files %}
+    <div class="table-responsive"><table class="table align-middle">
+        <thead><tr><th>File</th><th>Size</th><th>Modified</th><th>Status</th></tr></thead>
+        <tbody>{% for f in files %}
+            <tr><td class="mono small">{{ f.name }}</td>
+                <td class="small text-dim">{{ '%.1f MB'|format(f.size / 1048576) if f.size > 1048576 else '%.0f KB'|format(f.size / 1024) }}</td>
+                <td class="ts">{{ f.mtime }}</td>
+                <td>{% if f.processed %}<span class="badge badge-status st-closed">Scanned</span>{% else %}<span class="badge badge-status st-in_progress">Pending</span>{% endif %}</td></tr>
+        {% endfor %}</tbody></table></div>
+    {% else %}{{ empty('folder2', 'The monitored folder is empty', 'Drop an .evtx, .json or .csv file above to analyse it.') }}{% endif %}
+</div>
+
+{% if history %}
+<div class="card">
+    <div class="card-header"><h6 class="card-title"><i class="bi bi-clock-history"></i>Recent analysis</h6></div>
+    <div class="table-responsive"><table class="table">
+        <thead><tr><th>File</th><th>Events</th><th>Alerts</th><th>Processed</th></tr></thead>
+        <tbody>{% for h in history %}
+            <tr><td class="mono small">{{ h.path.replace('\\', '/').split('/')[-1] }}</td><td>{{ '{:,}'.format(h.events) }}</td><td>{{ h.alerts }}</td><td class="ts">{{ h.processed_at|ts }}</td></tr>
+        {% endfor %}</tbody></table></div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const dz = document.getElementById('dropzone'), input = document.getElementById('fileInput'), status = document.getElementById('uploadStatus');
+    const pick = () => input.click();
+    dz.addEventListener('click', pick);
+    dz.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('drag'); }));
+    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('drag'); }));
+    dz.addEventListener('drop', e => { if (e.dataTransfer.files.length) upload(e.dataTransfer.files[0]); });
+    input.addEventListener('change', () => { if (input.files.length) upload(input.files[0]); });
+
+    function upload(file) {
+        const ok = /\.(evtx|json|csv)$/i.test(file.name);
+        if (!ok) { CT.toast('Unsupported file type. Use .evtx, .json or .csv', 'error'); return; }
+        status.innerHTML = '<span class="spinner-border spinner-border-sm me-2"></span>Uploading ' + CT.esc(file.name) + ' (' + (file.size / 1048576).toFixed(1) + ' MB)…';
+        const fd = new FormData(); fd.append('logfile', file);
+        const xhr = new XMLHttpRequest();
+        xhr.open('POST', '/api/ingest/upload');
+        xhr.setRequestHeader('X-CSRF-Token', document.querySelector('meta[name="csrf-token"]').content);
+        xhr.upload.onprogress = e => { if (e.lengthComputable) status.lastChild.textContent = ' Uploading… ' + Math.round(e.loaded / e.total * 100) + '%'; };
+        xhr.onload = () => {
+            let r = {}; try { r = JSON.parse(xhr.responseText); } catch (e) { r = { status: 'error', message: 'Upload failed (' + xhr.status + ')' }; }
+            if (r.status === 'success') { status.textContent = ''; CT.trackJob(r.job); }
+            else { status.textContent = ''; CT.toast(r.message, 'error', 7000); }
+        };
+        xhr.onerror = () => { status.textContent = ''; CT.toast('Upload failed - is the server running?', 'error'); };
+        xhr.send(fd);
+    }
+});
+</script>
+{% endblock %}

@@ -114,6 +114,10 @@ def init_db(db_path: str = config.DB_PATH) -> None:
             cursor.execute("ALTER TABLE alerts ADD COLUMN threat_intel TEXT")
         if 'anomaly_score' not in columns:
             cursor.execute("ALTER TABLE alerts ADD COLUMN anomaly_score REAL DEFAULT 0.0")
+        if 'mitre_tactic' not in columns:
+            cursor.execute("ALTER TABLE alerts ADD COLUMN mitre_tactic TEXT DEFAULT ''")
+        if 'source_file' not in columns:
+            cursor.execute("ALTER TABLE alerts ADD COLUMN source_file TEXT DEFAULT ''")
             
         # 2. Users Table
         cursor.execute("""
@@ -219,7 +223,32 @@ def init_db(db_path: str = config.DB_PATH) -> None:
             )
         """)
         
+        # 9. Runtime settings (key/value, editable from the UI)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # 10. Files already scanned (prevents duplicate alerts on re-scan)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS processed_files (
+                path TEXT NOT NULL,
+                size INTEGER NOT NULL,
+                mtime REAL NOT NULL,
+                events INTEGER DEFAULT 0,
+                alerts INTEGER DEFAULT 0,
+                processed_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (path, size, mtime)
+            )
+        """)
+
         # Indexes
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_alert_dedupe ON alerts(rule_name, computer, timestamp)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_alert_created ON alerts(created_at)")
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_alert_severity ON alerts(severity)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_alert_status ON alerts(status)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_alert_assigned ON alerts(assigned_to)")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_corr_status ON correlation_alerts(status)")
@@ -240,7 +269,7 @@ def add_notification(user_id: int, message: str, type: str = 'info', db_path: st
         )
         return cursor.lastrowid
 
-def get_notifications(user_id: int, limit: int = 10, db_path: str = config.DB_PATH) -> List[Dict[str, Any]]:
+def get_notifications(user_id: int, limit: int = 15, db_path: str = config.DB_PATH) -> List[Dict[str, Any]]:
     """Gets recent notifications for a user."""
     with get_connection(db_path) as conn:
         cursor = conn.cursor()
@@ -255,25 +284,36 @@ def mark_notifications_as_read(user_id: int, db_path: str = config.DB_PATH):
     """Marks all notifications for a user as read."""
     with get_connection(db_path) as conn:
         cursor = conn.cursor()
-        cursor.execute("UPDATE notifications SET is_read = 1 WHERE user_id = ?", (user_id,))
+        cursor.execute("UPDATE notifications SET is_read = 1 WHERE user_id = ? OR user_id IS NULL", (user_id,))
 
 
 @_retry_on_locked()
-def insert_alert(alert_dict: Dict[str, Any], db_path: str = config.DB_PATH) -> int:
+def insert_alert(alert_dict: Dict[str, Any], db_path: str = config.DB_PATH, dedupe: bool = True) -> int:
     """Inserts a new alert into the database.
 
     Args:
         alert_dict: A dictionary containing the alert data.
         db_path: Output database file path.
+        dedupe: Skip the insert (returning 0) when an identical alert
+            (same rule, host, event time and event id) already exists.
 
     Returns:
-        The ID of the inserted alert row.
+        The ID of the inserted alert row, or 0 when it was a duplicate.
     """
     with get_connection(db_path) as conn:
         cursor = conn.cursor()
-        
+
+        if dedupe:
+            cursor.execute(
+                "SELECT id FROM alerts WHERE rule_name = ? AND computer = ? AND timestamp = ? AND event_id = ? LIMIT 1",
+                (alert_dict.get('rule_name', ''), alert_dict.get('computer', ''),
+                 str(alert_dict.get('timestamp', '')), alert_dict.get('event_id', -1))
+            )
+            if cursor.fetchone():
+                return 0
+
         # Convert raw_event to JSON string
-        raw_event_json = json.dumps(alert_dict.get('raw_event', {}))
+        raw_event_json = json.dumps(alert_dict.get('raw_event', {}), default=str)
         
         # Get current timestamp
         created_at = datetime.utcnow().isoformat()
@@ -282,10 +322,11 @@ def insert_alert(alert_dict: Dict[str, Any], db_path: str = config.DB_PATH) -> i
             INSERT INTO alerts (
                 timestamp, rule_name, severity, score, event_id,
                 computer, description, mitre_technique, raw_event,
-                status, assigned_to, threat_intel, anomaly_score, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                status, assigned_to, threat_intel, anomaly_score, created_at,
+                mitre_tactic, source_file
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
-            alert_dict.get('timestamp', ''),
+            str(alert_dict.get('timestamp', '')),
             alert_dict.get('rule_name', ''),
             alert_dict.get('severity', ''),
             alert_dict.get('score', 0),
@@ -298,7 +339,9 @@ def insert_alert(alert_dict: Dict[str, Any], db_path: str = config.DB_PATH) -> i
             alert_dict.get('assigned_to'),
             alert_dict.get('threat_intel'),
             alert_dict.get('anomaly_score', 0.0),
-            created_at
+            created_at,
+            alert_dict.get('mitre_tactic', ''),
+            alert_dict.get('source_file', '')
         ))
         
         alert_id = cursor.lastrowid
@@ -306,67 +349,93 @@ def insert_alert(alert_dict: Dict[str, Any], db_path: str = config.DB_PATH) -> i
         return alert_id
 
 
+_SORTS = {
+    'newest': "created_at DESC, id DESC",
+    'oldest': "created_at ASC, id ASC",
+    'event_new': "timestamp DESC",
+    'score': "score DESC, id DESC",
+    'severity': "CASE severity WHEN 'critical' THEN 4 WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 ELSE 0 END DESC, score DESC",
+}
+
+
+def _build_alert_where(filters: Optional[Dict[str, Any]]):
+    """Builds the WHERE clause and parameters shared by list/count/export queries."""
+    where, params = ["1=1"], []
+    f = filters or {}
+    if f.get('severity'):
+        where.append("severity = ?")
+        params.append(f['severity'])
+    if f.get('status'):
+        where.append("status = ?")
+        params.append(f['status'])
+    if f.get('rule_name'):
+        where.append("rule_name = ?")
+        params.append(f['rule_name'])
+    if f.get('computer'):
+        where.append("computer = ?")
+        params.append(f['computer'])
+    if f.get('technique'):
+        where.append("(mitre_technique = ? OR mitre_technique LIKE ?)")
+        params.extend([f['technique'], f['technique'] + '.%'])
+    if f.get('tactic'):
+        where.append("mitre_tactic = ?")
+        params.append(f['tactic'])
+    if f.get('assigned_to'):
+        if str(f['assigned_to']) == 'none':
+            where.append("assigned_to IS NULL")
+        else:
+            where.append("assigned_to = ?")
+            params.append(int(f['assigned_to']))
+    if f.get('start_date'):
+        where.append("substr(replace(timestamp, 'T', ' '), 1, 10) >= ?")
+        params.append(f['start_date'][:10])
+    if f.get('end_date'):
+        where.append("substr(replace(timestamp, 'T', ' '), 1, 10) <= ?")
+        params.append(f['end_date'][:10])
+    if f.get('q'):
+        like = f"%{f['q']}%"
+        where.append("(rule_name LIKE ? OR computer LIKE ? OR description LIKE ? OR mitre_technique LIKE ? OR raw_event LIKE ?)")
+        params.extend([like] * 5)
+    return " AND ".join(where), params
+
+
 def get_alerts(
     filters: Optional[Dict[str, Any]] = None,
     limit: int = 100,
     offset: int = 0,
-    db_path: str = DB_FILE
+    db_path: str = DB_FILE,
+    sort: str = 'newest'
 ) -> List[Dict[str, Any]]:
     """
     Retrieve alerts from the database with optional filtering.
-    
+
     Args:
-        filters: Dictionary with optional keys:
-            - severity: Filter by severity level
-            - rule_name: Filter by rule name
-            - start_date: Filter by start date (ISO format)
-            - end_date: Filter by end date (ISO format)
+        filters: Optional keys: severity, status, rule_name, computer,
+            technique, tactic, assigned_to, start_date, end_date, q (free text).
         limit: Maximum number of results
         offset: Offset for pagination
         db_path: Path to SQLite database file
-        
+        sort: One of newest, oldest, event_new, score, severity
+
     Returns:
         List of alert dictionaries
     """
+    where, params = _build_alert_where(filters)
+    order = _SORTS.get(sort, _SORTS['newest'])
     with get_connection(db_path) as conn:
         cursor = conn.cursor()
-        
-        # Build query
-        query = "SELECT * FROM alerts WHERE 1=1"
-        params = []
-        
-        if filters:
-            if filters.get('severity'):
-                query += " AND severity = ?"
-                params.append(filters['severity'])
-            
-            if filters.get('rule_name'):
-                query += " AND rule_name = ?"
-                params.append(filters['rule_name'])
-            
-            if filters.get('start_date'):
-                query += " AND timestamp >= ?"
-                params.append(filters['start_date'])
-            
-            if filters.get('end_date'):
-                query += " AND timestamp <= ?"
-                params.append(filters['end_date'])
-        
-        # Order by most recent first
-        query += " ORDER BY created_at DESC LIMIT ? OFFSET ?"
-        params.extend([limit, offset])
-        
-        cursor.execute(query, params)
-        rows = cursor.fetchall()
-        
-        # Convert to list of dicts
+        cursor.execute(
+            f"SELECT * FROM alerts WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
+            params + [limit, offset]
+        )
         alerts = []
-        for row in rows:
+        for row in cursor.fetchall():
             alert = dict(row)
-            # Parse raw_event JSON
-            alert['raw_event'] = json.loads(alert['raw_event'])
+            try:
+                alert['raw_event'] = json.loads(alert['raw_event'])
+            except (TypeError, ValueError):
+                alert['raw_event'] = {}
             alerts.append(alert)
-        
         return alerts
 
 
@@ -388,7 +457,10 @@ def get_alert_by_id(alert_id: int, db_path: str = DB_FILE) -> Optional[Dict[str,
         
         if row:
             alert = dict(row)
-            alert['raw_event'] = json.loads(alert['raw_event'])
+            try:
+                alert['raw_event'] = json.loads(alert['raw_event'])
+            except (TypeError, ValueError):
+                alert['raw_event'] = {}
             return alert
         
         return None
@@ -448,40 +520,11 @@ def get_stats(db_path: str = DB_FILE) -> Dict[str, Any]:
 
 
 def get_alert_count(filters: Optional[Dict[str, Any]] = None, db_path: str = DB_FILE) -> int:
-    """
-    Get total count of alerts matching filters (for pagination).
-    
-    Args:
-        filters: Same filter dict as get_alerts()
-        db_path: Path to SQLite database file
-        
-    Returns:
-        Total count of matching alerts
-    """
+    """Total number of alerts matching the same filters as get_alerts() (for pagination)."""
+    where, params = _build_alert_where(filters)
     with get_connection(db_path) as conn:
         cursor = conn.cursor()
-        
-        query = "SELECT COUNT(*) as count FROM alerts WHERE 1=1"
-        params = []
-        
-        if filters:
-            if filters.get('severity'):
-                query += " AND severity = ?"
-                params.append(filters['severity'])
-            
-            if filters.get('rule_name'):
-                query += " AND rule_name = ?"
-                params.append(filters['rule_name'])
-            
-            if filters.get('start_date'):
-                query += " AND timestamp >= ?"
-                params.append(filters['start_date'])
-            
-            if filters.get('end_date'):
-                query += " AND timestamp <= ?"
-                params.append(filters['end_date'])
-        
-        cursor.execute(query, params)
+        cursor.execute(f"SELECT COUNT(*) AS count FROM alerts WHERE {where}", params)
         return cursor.fetchone()['count']
 
 
@@ -715,3 +758,299 @@ def update_baseline(computer: str, event_type: str, average_count: float, peak_c
                 peak_count = excluded.peak_count,
                 last_updated = CURRENT_TIMESTAMP
         """, (computer, event_type, average_count, peak_count))
+
+
+# =====================================================================
+# v1.2 additions: analytics, settings, audit, bulk triage, scan tracking
+# =====================================================================
+
+VALID_STATUSES = ('new', 'in_progress', 'closed', 'false_positive')
+
+
+def get_dashboard_data(db_path: str = DB_FILE, timeline_days: int = 30) -> Dict[str, Any]:
+    """Aggregates everything the dashboard needs in one call (also used for auto-refresh)."""
+    stats = get_stats(db_path)
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+
+        c.execute("SELECT status, COUNT(*) AS n FROM alerts GROUP BY status")
+        by_status = {r['status'] or 'new': r['n'] for r in c.fetchall()}
+
+        c.execute("SELECT COUNT(DISTINCT computer) AS n, ROUND(AVG(score), 1) AS avg_score, "
+                  "ROUND(AVG(anomaly_score), 2) AS avg_anomaly FROM alerts")
+        row = c.fetchone()
+        hosts, avg_score, avg_anomaly = row['n'], row['avg_score'] or 0, row['avg_anomaly'] or 0
+
+        c.execute("""
+            SELECT computer, COUNT(*) AS n,
+                   SUM(CASE WHEN severity IN ('high','critical') THEN 1 ELSE 0 END) AS severe,
+                   MAX(score) AS max_score
+            FROM alerts GROUP BY computer ORDER BY severe DESC, n DESC LIMIT 6
+        """)
+        top_hosts = [dict(r) for r in c.fetchall()]
+
+        # Timeline: most recent N days that actually contain detections (by ingest time)
+        c.execute("""
+            SELECT substr(created_at, 1, 10) AS day, severity, COUNT(*) AS n
+            FROM alerts
+            WHERE substr(created_at, 1, 10) IN (
+                SELECT DISTINCT substr(created_at, 1, 10) FROM alerts ORDER BY 1 DESC LIMIT ?
+            )
+            GROUP BY day, severity ORDER BY day
+        """, (timeline_days,))
+        days: Dict[str, Dict[str, int]] = {}
+        for r in c.fetchall():
+            d = days.setdefault(r['day'], {'critical': 0, 'high': 0, 'medium': 0, 'low': 0})
+            d[r['severity'] if r['severity'] in d else 'low'] += r['n']
+        timeline = [{'day': k, **v} for k, v in sorted(days.items())]
+
+        c.execute("SELECT mitre_tactic, COUNT(*) AS n FROM alerts GROUP BY mitre_tactic ORDER BY n DESC")
+        by_tactic = [(r['mitre_tactic'] or 'unclassified', r['n']) for r in c.fetchall()]
+
+        c.execute("SELECT mitre_technique, COUNT(*) AS n FROM alerts WHERE mitre_technique != '' "
+                  "GROUP BY mitre_technique ORDER BY n DESC LIMIT 6")
+        top_techniques = [(r['mitre_technique'], r['n']) for r in c.fetchall()]
+
+        c.execute("SELECT COUNT(*) AS n FROM correlation_alerts WHERE status != 'closed' AND status != 'resolved'")
+        open_incidents = c.fetchone()['n']
+
+    sev = stats['alerts_by_severity']
+    open_alerts = by_status.get('new', 0) + by_status.get('in_progress', 0)
+    return {
+        **stats,
+        'by_status': by_status,
+        'open_alerts': open_alerts,
+        'critical_high': sev.get('critical', 0) + sev.get('high', 0),
+        'hosts': hosts,
+        'avg_score': avg_score,
+        'avg_anomaly': avg_anomaly,
+        'top_hosts': top_hosts,
+        'timeline': timeline,
+        'by_tactic': by_tactic,
+        'top_techniques': top_techniques,
+        'open_incidents': open_incidents,
+    }
+
+
+def get_mitre_counts(db_path: str = DB_FILE) -> Dict[str, Dict[str, Any]]:
+    """Alert counts and max severity per MITRE technique (for the ATT&CK matrix)."""
+    rank = {'critical': 4, 'high': 3, 'medium': 2, 'low': 1}
+    out: Dict[str, Dict[str, Any]] = {}
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute("SELECT mitre_technique AS t, severity, COUNT(*) AS n FROM alerts "
+                  "WHERE mitre_technique != '' GROUP BY mitre_technique, severity")
+        for r in c.fetchall():
+            e = out.setdefault(r['t'], {'count': 0, 'max_sev': 'low'})
+            e['count'] += r['n']
+            if rank.get(r['severity'], 0) > rank.get(e['max_sev'], 0):
+                e['max_sev'] = r['severity']
+    return out
+
+
+def get_related_alerts(alert: Dict[str, Any], limit: int = 8, db_path: str = DB_FILE) -> List[Dict[str, Any]]:
+    """Other alerts on the same host, closest in event time first."""
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute(
+            "SELECT id, timestamp, rule_name, severity, status, mitre_technique FROM alerts "
+            "WHERE computer = ? AND id != ? ORDER BY ABS(julianday(replace(substr(timestamp,1,19),'T',' ')) - "
+            "julianday(replace(substr(?,1,19),'T',' '))) ASC, id DESC LIMIT ?",
+            (alert['computer'], alert['id'], alert['timestamp'], limit)
+        )
+        return [dict(r) for r in c.fetchall()]
+
+
+def list_users(db_path: str = DB_FILE) -> List[Dict[str, Any]]:
+    """All users without password hashes (used for assignment dropdowns and user admin)."""
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute("SELECT id, username, role, created_at FROM users ORDER BY username COLLATE NOCASE")
+        return [dict(r) for r in c.fetchall()]
+
+
+@_retry_on_locked()
+def unassign_alert(alert_id: int, user_id: int = None, db_path: str = DB_FILE) -> bool:
+    """Clears the analyst assignment for an alert."""
+    with get_connection(db_path) as conn:
+        conn.execute("UPDATE alerts SET assigned_to = NULL WHERE id = ?", (alert_id,))
+        log_action(user_id, 'unassign_alert', 'alert', alert_id, "Alert unassigned", db_path, conn=conn)
+        return True
+
+
+@_retry_on_locked()
+def bulk_update_status(alert_ids: List[int], status: str, user_id: int = None, db_path: str = DB_FILE) -> int:
+    """Sets the status for many alerts at once. Returns the number of rows changed."""
+    if status not in VALID_STATUSES or not alert_ids:
+        return 0
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        marks = ",".join("?" * len(alert_ids))
+        c.execute(f"UPDATE alerts SET status = ? WHERE id IN ({marks})", [status] + list(alert_ids))
+        changed = c.rowcount
+        log_action(user_id, 'bulk_status', 'alert', None, f"{changed} alerts -> {status}", db_path, conn=conn)
+        return changed
+
+
+@_retry_on_locked()
+def delete_alert_comment(comment_id: int, db_path: str = DB_FILE) -> bool:
+    with get_connection(db_path) as conn:
+        conn.execute("DELETE FROM alert_comments WHERE id = ?", (comment_id,))
+        return True
+
+
+def get_alert_history(alert_id: int, limit: int = 30, db_path: str = DB_FILE) -> List[Dict[str, Any]]:
+    """Audit-log entries (status changes, assignment, notes) for one alert."""
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute("""
+            SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON a.user_id = u.id
+            WHERE a.target_type = 'alert' AND a.target_id = ? ORDER BY a.created_at DESC, a.id DESC LIMIT ?
+        """, (alert_id, limit))
+        return [dict(r) for r in c.fetchall()]
+
+
+def get_audit_log(limit: int = 100, offset: int = 0, action: str = '', db_path: str = DB_FILE) -> List[Dict[str, Any]]:
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        q = "SELECT a.*, u.username FROM audit_log a LEFT JOIN users u ON a.user_id = u.id"
+        params: list = []
+        if action:
+            q += " WHERE a.action = ?"
+            params.append(action)
+        q += " ORDER BY a.created_at DESC, a.id DESC LIMIT ? OFFSET ?"
+        c.execute(q, params + [limit, offset])
+        return [dict(r) for r in c.fetchall()]
+
+
+def get_audit_count(action: str = '', db_path: str = DB_FILE) -> int:
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        if action:
+            c.execute("SELECT COUNT(*) AS n FROM audit_log WHERE action = ?", (action,))
+        else:
+            c.execute("SELECT COUNT(*) AS n FROM audit_log")
+        return c.fetchone()['n']
+
+
+def get_audit_actions(db_path: str = DB_FILE) -> List[str]:
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute("SELECT DISTINCT action FROM audit_log ORDER BY action")
+        return [r['action'] for r in c.fetchall()]
+
+
+# --- Settings ---
+
+def get_settings(db_path: str = DB_FILE) -> Dict[str, str]:
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute("SELECT key, value FROM settings")
+        return {r['key']: r['value'] for r in c.fetchall()}
+
+
+def get_setting(key: str, default: Any = None, db_path: str = DB_FILE) -> Any:
+    try:
+        with get_connection(db_path) as conn:
+            row = conn.execute("SELECT value FROM settings WHERE key = ?", (key,)).fetchone()
+            return row['value'] if row and row['value'] is not None else default
+    except sqlite3.Error:
+        return default
+
+
+@_retry_on_locked()
+def set_settings(values: Dict[str, Any], db_path: str = DB_FILE) -> None:
+    with get_connection(db_path) as conn:
+        for k, v in values.items():
+            conn.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP) "
+                "ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+                (k, str(v))
+            )
+
+
+# --- Scan tracking ---
+
+def is_file_processed(path: str, size: int, mtime: float, db_path: str = DB_FILE) -> bool:
+    with get_connection(db_path) as conn:
+        row = conn.execute("SELECT 1 FROM processed_files WHERE path = ? AND size = ? AND mtime = ?",
+                           (path, size, mtime)).fetchone()
+        return row is not None
+
+
+@_retry_on_locked()
+def mark_file_processed(path: str, size: int, mtime: float, events: int = 0, alerts: int = 0, db_path: str = DB_FILE) -> None:
+    with get_connection(db_path) as conn:
+        conn.execute("INSERT OR REPLACE INTO processed_files (path, size, mtime, events, alerts) VALUES (?, ?, ?, ?, ?)",
+                     (path, size, mtime, events, alerts))
+
+
+def list_processed_files(limit: int = 20, db_path: str = DB_FILE) -> List[Dict[str, Any]]:
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute("SELECT * FROM processed_files ORDER BY processed_at DESC LIMIT ?", (limit,))
+        return [dict(r) for r in c.fetchall()]
+
+
+@_retry_on_locked()
+def backfill_alert_tactics(rule_tactics: Dict[str, str], db_path: str = DB_FILE) -> int:
+    """Fills mitre_tactic for older alerts from rule metadata (rule title -> tactic slug)."""
+    import mitre
+    changed = 0
+    with get_connection(db_path) as conn:
+        c = conn.cursor()
+        c.execute("SELECT id, rule_name, mitre_technique FROM alerts WHERE mitre_tactic IS NULL OR mitre_tactic = ''")
+        for r in c.fetchall():
+            tactic = rule_tactics.get(r['rule_name']) or mitre.tactic_for(r['mitre_technique'])
+            if tactic:
+                conn.execute("UPDATE alerts SET mitre_tactic = ? WHERE id = ?", (tactic, r['id']))
+                changed += 1
+    return changed
+
+
+# --- Correlation extras ---
+
+def correlation_exists(group_key: str, db_path: str = DB_FILE) -> bool:
+    with get_connection(db_path) as conn:
+        return conn.execute("SELECT 1 FROM correlation_alerts WHERE group_key = ?", (group_key,)).fetchone() is not None
+
+
+def count_correlations(db_path: str = DB_FILE, status: str = None) -> int:
+    with get_connection(db_path) as conn:
+        if status:
+            return conn.execute("SELECT COUNT(*) AS n FROM correlation_alerts WHERE status = ?", (status,)).fetchone()['n']
+        return conn.execute("SELECT COUNT(*) AS n FROM correlation_alerts").fetchone()['n']
+
+
+@_retry_on_locked()
+def clear_notifications(user_id: int, db_path: str = DB_FILE) -> None:
+    with get_connection(db_path) as conn:
+        conn.execute("DELETE FROM notifications WHERE user_id = ? OR user_id IS NULL", (user_id,))
+
+
+@_retry_on_locked()
+def update_correlation_content(group_key: str, data: Dict[str, Any], db_path: str = DB_FILE) -> bool:
+    """Refreshes an existing correlation (same group_key) with newly matched alerts."""
+    with get_connection(db_path) as conn:
+        conn.execute("""
+            UPDATE correlation_alerts SET description = ?, severity = ?, start_time = ?, end_time = ?,
+                contributing_alert_ids = ?, correlation_name = ?
+            WHERE group_key = ?
+        """, (data['description'], data['severity'], data['start_time'], data['end_time'],
+              data['contributing_alert_ids'], data['correlation_name'], group_key))
+        return True
+
+
+def get_incidents_for_alert(alert_id: int, db_path: str = DB_FILE) -> List[Dict[str, Any]]:
+    """Incidents (correlations) that include the given alert."""
+    out = []
+    with get_connection(db_path) as conn:
+        rows = conn.execute("SELECT id, correlation_name, severity, contributing_alert_ids FROM correlation_alerts "
+                            "WHERE contributing_alert_ids LIKE ?", (f'%{alert_id}%',)).fetchall()
+    for r in rows:
+        try:
+            if alert_id in json.loads(r['contributing_alert_ids'] or '[]'):
+                out.append({'id': r['id'], 'correlation_name': r['correlation_name'], 'severity': r['severity']})
+        except ValueError:
+            continue
+    return out

@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+
+{% block title %}ATT&CK Matrix | {{ app_title }}{% endblock %}
+{% block page_title %}ATT&CK Matrix{% endblock %}
+
+{% block content %}
+<div class="page-head">
+    <div>
+        <h1>MITRE ATT&amp;CK coverage</h1>
+        <p>Techniques your Sigma rules can detect, and what has actually been observed in your logs.</p>
+    </div>
+    <div class="d-flex gap-3 small align-items-center flex-wrap">
+        <span class="d-flex align-items-center gap-2"><span class="chip" style="border-left:3px solid var(--accent-2)">T1059</span>Rule coverage</span>
+        <span class="d-flex align-items-center gap-2"><span class="chip" style="border-color:var(--sev-high);background:rgba(255,138,76,.14);color:#fff">T1059</span>Observed in alerts</span>
+    </div>
+</div>
+
+<div class="row g-3 mb-4">
+    <div class="col-sm-4"><div class="card kpi" style="--kpi:var(--accent-2)"><div class="kpi-label"><i class="bi bi-grid-3x3-gap"></i>Techniques tracked</div><div class="kpi-value">{{ total_tech }}</div></div></div>
+    <div class="col-sm-4"><div class="card kpi"><div class="kpi-label"><i class="bi bi-crosshair"></i>Techniques observed</div><div class="kpi-value">{{ hit_tech }}</div></div></div>
+    <div class="col-sm-4"><div class="card kpi" style="--kpi:var(--sev-medium)"><div class="kpi-label"><i class="bi bi-question-circle"></i>Alerts without technique</div><div class="kpi-value">{{ unclassified }}</div>
+        <div class="kpi-sub">mapped by tactic only where available</div></div></div>
+</div>
+
+<div class="matrix">
+    {% for col in matrix %}
+    <div class="matrix-col">
+        <div class="matrix-head">
+            <div class="t">{{ col.name }}</div>
+            <div class="s">{{ col.rules }} rule{{ '' if col.rules == 1 else 's' }} ·
+                {% if col.alerts %}<a href="{{ url_for('alerts', tactic=col.slug) }}" class="text-accent">{{ col.alerts }} alert{{ '' if col.alerts == 1 else 's' }}</a>{% else %}0 alerts{% endif %}</div>
+        </div>
+        {% for t in col.cells %}
+        {% set sevcol = {'critical': 'var(--sev-critical)', 'high': 'var(--sev-high)', 'medium': 'var(--sev-medium)', 'low': 'var(--sev-low)'}.get(t.max_sev, 'transparent') %}
+        <a class="tech {{ 'covered' if t.rules }} {{ 'hit' if t.alerts }}" style="--c:{{ sevcol }}"
+            href="{{ url_for('alerts', technique=t.id) if t.alerts else 'https://attack.mitre.org/techniques/' ~ t.id|replace('.', '/') ~ '/' }}"
+            {% if not t.alerts %}target="_blank" rel="noopener"{% endif %}
+            data-bs-toggle="tooltip" data-bs-html="true"
+            title="<strong>{{ t.id }} {{ t.name }}</strong><br>{{ t.alerts }} alert(s){% if t.rules %}<br>Rules: {{ t.rules|join(', ')|e }}{% else %}<br>No rule coverage{% endif %}">
+            <span class="id"><span>{{ t.id }}</span>{% if t.alerts %}<b>{{ t.alerts }}</b>{% endif %}</span>{{ t.name }}
+        </a>
+        {% else %}
+        <div class="text-faint x-small text-center py-3">No techniques</div>
+        {% endfor %}
+    </div>
+    {% endfor %}
+</div>
+{% endblock %}

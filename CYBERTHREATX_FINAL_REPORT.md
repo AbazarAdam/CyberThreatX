@@ -1,4 +1,4 @@
-# CyberThreatX v1.1: A Modern SOC-in-a-Box Solution
+# CyberThreatX v1.2: A Modern SOC-in-a-Box Solution
 **Final Project Report**
 
 ## 1. Executive Summary
@@ -19,11 +19,17 @@ The engine utilizes a custom-built Sigma backend that translates YAML detection 
 ### 3.2 Machine Learning & Baselining
 Unlike traditional signature-based systems, CyberThreatX includes a lightweight ML scoring layer that:
 - Tracks statistical baselines for common alert patterns.
-- Applies heuristic anomaly scoring (0.0 to 1.0) to help prioritize high-risk events.
+- Applies explainable heuristic anomaly scoring (0.0 to 1.0: novelty, severity and off-hours factors) to help prioritize high-risk events.
 - Scaffolds optional ML dependencies (e.g., Isolation Forest) for future expansion.
 
 ### 3.3 Correlation & Deduplication
-To combat "alert fatigue," the system automatically correlate related alerts. For example, multiple failed login attempts on a single host are grouped into a "Brute Force Detected" incident, significantly reducing the noise in the dashboard.
+To combat "alert fatigue," the correlation engine (rewritten in v1.2) clusters alerts by event time and host and creates idempotent incidents of three kinds: **brute force** (repeated authentication failures), **multi-stage attack chains** (detections spanning two or more MITRE ATT&CK tactics on one host) and **detection bursts** (the same rule firing repeatedly). Windows and thresholds are tunable from the Settings page. Re-scanning the same logs never creates duplicate alerts.
+
+### 3.5 MITRE ATT&CK Mapping (v1.2)
+Every bundled Sigma rule is mapped to an ATT&CK tactic and technique. A live coverage matrix shows which techniques the environment has triggered, and alerts can be filtered by tactic or technique.
+
+### 3.6 Analyst Workflow & Administration (v1.2)
+Filtering, search, bulk triage, assignment, comments and history; an Ingest page for uploads and folder scans; a UI-configurable monitored folder; tabbed Settings, Profile, User management and an Audit log; CSRF protection and login rate limiting. The interface is fully offline-capable because all front-end libraries and fonts are vendored.
 
 ### 3.4 Threat Intelligence Enrichment
 Integration with AlienVault OTX ensures that indicators of compromise (IOCs) such as suspicious IP addresses are automatically flagged with reputation data, providing analysts with instant context. VirusTotal configuration is present for future expansion.
@@ -33,7 +39,7 @@ The system is built on a modular Python architecture:
 - **Backend**: Python 3.8+ with Flask.
 - **Persistence**: SQLite (optimized with WAL mode for concurrency).
 - **Ingestion**: Watchdog for real-time file monitoring.
-- **Frontend**: Clean, responsive HTML/CSS with a focus on analyst workflows.
+- **Frontend**: Responsive dark UI (Bootstrap 5, Chart.js, local fonts and icons) with a focus on analyst workflows.
 
 ## 5. Challenges & Solutions
 
@@ -43,7 +49,9 @@ The system is built on a modular Python architecture:
 | **Database Concurrency** | Implemented SQLite WAL mode and a robust context manager to prevent locking during high-volume ingestion. |
 | **Sigma Mapping** | Created a simplified translation layer to support complex field modifiers like `|contains` and `|re`. |
 | **Duplicate Alerts** | Disabled legacy hardcoded rules in favor of the Sigma engine and added a normalization step in the watcher. |
-| **Layering & Contrast** | Solved Z-index stacking conflicts in the dashboard via explicit CSS layering and pure white text overrides. |
+| **Layering & Contrast** | v1.2 replaced forced white-text overrides with a proper design system (CSS variables, high-contrast tokens). |
+| **Correlation never fired** | v1.2 clusters by event time instead of insertion time and upserts incidents idempotently. |
+| **Duplicate alerts on re-scan** | v1.2 tracks processed files (path, size, mtime) and de-duplicates alerts. |
 
 ## 6. Testing & Validation
 The system was validated using:
@@ -61,5 +69,5 @@ CyberThreatX demonstrates that a powerful security operations center can be buil
 
 ---
 **Author**: Abazar Adam
-**Date**: May 2026
-**Version**: CyberThreatX v1.1 (Stable)
+**Date**: May 2026 (updated December 2026 for v1.2)
+**Version**: CyberThreatX v1.2

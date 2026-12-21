@@ -1,213 +1,155 @@
 {% extends "base.html" %}
+{% from '_macros.html' import sev, status, technique, score_meter, empty, pagination, csrf with context %}
 
 {% block title %}Alerts | {{ app_title }}{% endblock %}
 {% block page_title %}Alert Management{% endblock %}
 
 {% block content %}
-<div class="row g-4 mb-4">
-    <div class="col-12">
-        <div class="card border-0 shadow-sm" style="background: var(--bg-card);">
-            <div class="card-body p-4">
-                <form method="GET" action="/alerts" class="row g-3">
-                    <div class="col-md-3">
-                        <label for="severity" class="form-label text-bright small fw-bold">Severity</label>
-                        <select name="severity" id="severity"
-                            class="form-select bg-dark border-secondary text-white-force">
-                            <option value="">All Severities</option>
-                            <option value="high" {% if filters.severity=='high' %}selected{% endif %}>High</option>
-                            <option value="medium" {% if filters.severity=='medium' %}selected{% endif %}>Medium
-                            </option>
-                            <option value="low" {% if filters.severity=='low' %}selected{% endif %}>Low</option>
-                        </select>
-                    </div>
-                    <div class="col-md-3">
-                        <label for="rule_name" class="form-label text-bright small fw-bold">Detection Rule</label>
-                        <select name="rule_name" id="rule_name"
-                            class="form-select bg-dark border-secondary text-white-force">
-                            <option value="">All Rules</option>
-                            {% for rule in available_rules %}
-                            <option value="{{ rule }}" {% if filters.rule_name==rule %}selected{% endif %}>{{ rule }}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="col-md-2">
-                        <label for="start_date" class="form-label text-bright small fw-bold">Date From</label>
-                        <input type="date" name="start_date" id="start_date"
-                            class="form-control bg-dark border-secondary text-white-force"
-                            value="{{ filters.start_date or '' }}">
-                    </div>
-                    <div class="col-md-2">
-                        <label for="end_date" class="form-label text-bright small fw-bold">Date To</label>
-                        <input type="date" name="end_date" id="end_date"
-                            class="form-control bg-dark border-secondary text-white-force"
-                            value="{{ filters.end_date or '' }}">
-                    </div>
-                    <div class="col-md-2 d-flex align-items-end">
-                        <button type="submit" class="btn btn-primary w-100 fw-bold">
-                            <i class="bi bi-filter me-1"></i> Filter
-                        </button>
-                    </div>
-                </form>
+{% set export_args = base_args %}
+<div class="page-head">
+    <div>
+        <h1>Alerts</h1>
+        <p><strong class="text-white">{{ '{:,}'.format(total_count) }}</strong> detection{{ '' if total_count == 1 else 's' }}
+            {% if filters %}match your filters{% else %}in total{% endif %}</p>
+    </div>
+    <div class="d-flex gap-2">
+        <div class="dropdown">
+            <button class="btn btn-ghost btn-sm dropdown-toggle" data-bs-toggle="dropdown"><i class="bi bi-download me-1"></i>Export</button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li><a class="dropdown-item" href="{{ url_for('export_alerts_csv', **export_args) }}"><i class="bi bi-filetype-csv me-2"></i>CSV (current filters)</a></li>
+                <li><a class="dropdown-item" href="{{ url_for('export_alerts', **export_args) }}"><i class="bi bi-filetype-json me-2"></i>JSON (current filters)</a></li>
+            </ul>
+        </div>
+    </div>
+</div>
 
-                {% if filters.severity or filters.rule_name or filters.start_date or filters.end_date %}
-                <div class="mt-3 d-flex gap-2">
-                    <a href="/alerts" class="btn btn-sm btn-outline-danger border-0">
-                        <i class="bi bi-x-circle me-1"></i> Reset Filters
-                    </a>
-                </div>
-                {% endif %}
+<!-- status tabs -->
+<div class="mb-3">
+    {% set tab_args = {} %}
+    {% for k, v in base_args.items() if k not in ('status', 'sort') %}{% if tab_args.update({k: v}) %}{% endif %}{% endfor %}
+    <div class="tab-pills">
+        <a href="{{ url_for('alerts', **tab_args) }}" class="{{ 'active' if not filters.status }}">All</a>
+        {% for key in ['new', 'in_progress', 'closed', 'false_positive'] %}
+        <a href="{{ url_for('alerts', status=key, **tab_args) }}" class="{{ 'active' if filters.status == key }}">{{ status_labels[key] }}</a>
+        {% endfor %}
+    </div>
+</div>
+
+<!-- filters -->
+<div class="card mb-3">
+    <div class="card-body">
+        <form method="GET" action="{{ url_for('alerts') }}" class="row g-3 align-items-end">
+            {% if filters.status %}<input type="hidden" name="status" value="{{ filters.status }}">{% endif %}
+            <div class="col-lg-4">
+                <label for="q" class="form-label">Search</label>
+                <input type="search" class="form-control" id="q" name="q" value="{{ filters.q or '' }}" placeholder="Rule, host, command line, technique…">
             </div>
-        </div>
-    </div>
-</div>
-
-<div class="row g-4 mb-3">
-    <div class="col-12 d-flex justify-content-between align-items-center">
-        <div>
-            <span class="text-bright small">Displaying <span class="text-main fw-bold">{{ alerts|length }}</span> of
-                <span class="text-main fw-bold">{{ total_count }}</span> detections</span>
-        </div>
-        <div class="d-flex gap-2">
-            <a href="/export/alerts?{{ request.query_string.decode() }}" class="btn btn-sm btn-outline-success">
-                <i class="bi bi-download me-1"></i> Export Data
-            </a>
-        </div>
-    </div>
-</div>
-
-<!-- Alerts Table -->
-<div class="row g-4">
-    <div class="col-12">
-        <div class="card border-0">
-            <div class="card-body p-0">
-                {% if alerts %}
-                <div class="table-responsive">
-                    <table class="table table-hover mb-0">
-                        <thead>
-                            <tr>
-                                <th class="ps-4">Timestamp</th>
-                                <th>Incident / Rule</th>
-                                <th>Severity</th>
-                                <th>Score</th>
-                                <th>Computer</th>
-                                <th>ATT&CK</th>
-                                <th class="text-end pe-4">Actions</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {% for alert in alerts %}
-                            <tr>
-                                <td class="ps-4 timestamp-contrast small">{{ alert.timestamp[:19] }}</td>
-                                <td>
-                                    <div class="fw-bold text-main">{{ alert.rule_name }}</div>
-                                    <div class="text-bright" style="font-size: 0.7rem;">ID: #{{ alert.id }} | EID: {% if
-                                        alert.event_id == -1 %}N/A{% else %}{{ alert.event_id }}{% endif %}</div>
-                                </td>
-                                <td>
-                                    <span class="badge severity-{{ alert.severity }}">
-                                        {{ alert.severity.upper() }}
-                                    </span>
-                                </td>
-                                <td>
-                                    <div class="d-flex align-items-center gap-2">
-                                        <div class="progress flex-grow-1"
-                                            style="height: 4px; min-width: 40px; background: var(--border-color);">
-                                            <div class="progress-bar {% if alert.score >= 7 %}bg-danger{% elif alert.score >= 4 %}bg-warning{% else %}bg-info{% endif %}"
-                                                role="progressbar" style="width: {{ alert.score * 10 }}%;"></div>
-                                        </div>
-                                        <span class="small fw-bold">{{ alert.score }}</span>
-                                    </div>
-                                </td>
-                                <td class="text-main small">{{ alert.computer }}</td>
-                                <td>
-                                    {% if alert.mitre_technique %}
-                                    <a href="https://attack.mitre.org/techniques/{{ alert.mitre_technique }}/"
-                                        target="_blank"
-                                        class="badge bg-secondary-subtle text-bright border border-secondary-subtle text-decoration-none hover-glow">
-                                        {{ alert.mitre_technique }}
-                                    </a>
-                                    {% else %}
-                                    <span class="text-bright">-</span>
-                                    {% endif %}
-                                </td>
-                                <td class="text-end pe-4">
-                                    <a href="/alert/{{ alert.id }}" class="btn btn-sm btn-outline-primary py-1 px-3">
-                                        Details
-                                    </a>
-                                </td>
-                            </tr>
-                            {% endfor %}
-                        </tbody>
-                    </table>
-                </div>
-
-                <!-- Pagination -->
-                {% if total_pages > 1 %}
-                <div class="p-4 border-top border-secondary-subtle d-flex justify-content-center">
-                    <nav aria-label="Alert pagination">
-                        <ul class="pagination pagination-sm mb-0">
-                            {% if page > 1 %}
-                            <li class="page-item">
-                                <a class="page-link bg-dark border-secondary text-bright"
-                                    href="/alerts?page={{ page - 1 }}{% if filters.severity %}&severity={{ filters.severity }}{% endif %}{% if filters.rule_name %}&rule_name={{ filters.rule_name }}{% endif %}{% if filters.start_date %}&start_date={{ filters.start_date }}{% endif %}{% if filters.end_date %}&end_date={{ filters.end_date }}{% endif %}">
-                                    <i class="bi bi-chevron-left"></i>
-                                </a>
-                            </li>
-                            {% endif %}
-
-                            {% for p in range(1, total_pages + 1) %}
-                            {% if p == page %}
-                            <li class="page-item active"><span
-                                    class="page-link bg-primary border-primary text-dark fw-bold">{{ p }}</span></li>
-                            {% elif p <= 3 or p> total_pages - 3 or (p >= page - 1 and p <= page + 1) %} <li
-                                    class="page-item">
-                                    <a class="page-link bg-dark border-secondary text-bright"
-                                        href="/alerts?page={{ p }}{% if filters.severity %}&severity={{ filters.severity }}{% endif %}{% if filters.rule_name %}&rule_name={{ filters.rule_name }}{% endif %}{% if filters.start_date %}&start_date={{ filters.start_date }}{% endif %}{% if filters.end_date %}&end_date={{ filters.end_date }}{% endif %}">{{
-                                        p }}</a>
-                                    </li>
-                                    {% elif p == 4 or p == total_pages - 3 %}
-                                    <li class="page-item disabled"><span
-                                            class="page-link bg-dark border-secondary text-bright">...</span></li>
-                                    {% endif %}
-                                    {% endfor %}
-
-                                    {% if page < total_pages %} <li class="page-item">
-                                        <a class="page-link bg-dark border-secondary text-bright"
-                                            href="/alerts?page={{ page + 1 }}{% if filters.severity %}&severity={{ filters.severity }}{% endif %}{% if filters.rule_name %}&rule_name={{ filters.rule_name }}{% endif %}{% if filters.start_date %}&start_date={{ filters.start_date }}{% endif %}{% if filters.end_date %}&end_date={{ filters.end_date }}{% endif %}">
-                                            <i class="bi bi-chevron-right"></i>
-                                        </a>
-                                        </li>
-                                        {% endif %}
-                        </ul>
-                    </nav>
-                </div>
-                {% endif %}
-
-                {% else %}
-                <div class="text-center py-5">
-                    <i class="bi bi-search text-bright display-4"></i>
-                    <p class="text-bright mt-3">No alerts found matching your criteria.</p>
-                </div>
-                {% endif %}
+            <div class="col-6 col-lg-2">
+                <label for="severity" class="form-label">Severity</label>
+                <select name="severity" id="severity" class="form-select">
+                    <option value="">All</option>
+                    {% for s in ['critical', 'high', 'medium', 'low'] %}<option value="{{ s }}" {{ 'selected' if filters.severity == s }}>{{ s|title }}</option>{% endfor %}
+                </select>
             </div>
+            <div class="col-6 col-lg-3">
+                <label for="rule_name" class="form-label">Detection rule</label>
+                <select name="rule_name" id="rule_name" class="form-select">
+                    <option value="">All rules</option>
+                    {% for r in available_rules %}<option value="{{ r }}" {{ 'selected' if filters.rule_name == r }}>{{ r }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label for="computer" class="form-label">Host</label>
+                <select name="computer" id="computer" class="form-select">
+                    <option value="">All hosts</option>
+                    {% for c in computers %}<option value="{{ c }}" {{ 'selected' if filters.computer == c }}>{{ c }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-lg-3">
+                <label for="tactic" class="form-label">ATT&amp;CK tactic</label>
+                <select name="tactic" id="tactic" class="form-select">
+                    <option value="">All tactics</option>
+                    {% for slug, name in tactics %}<option value="{{ slug }}" {{ 'selected' if filters.tactic == slug }}>{{ name }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-lg-2">
+                <label for="start_date" class="form-label">From</label>
+                <input type="date" name="start_date" id="start_date" class="form-control" value="{{ filters.start_date or '' }}">
+            </div>
+            <div class="col-6 col-lg-2">
+                <label for="end_date" class="form-label">To</label>
+                <input type="date" name="end_date" id="end_date" class="form-control" value="{{ filters.end_date or '' }}">
+            </div>
+            <div class="col-6 col-lg-2">
+                <label for="sort" class="form-label">Sort by</label>
+                <select name="sort" id="sort" class="form-select">
+                    {% for k, label in [('newest', 'Newest ingested'), ('event_new', 'Newest event'), ('score', 'Highest score'), ('severity', 'Severity'), ('oldest', 'Oldest')] %}
+                    <option value="{{ k }}" {{ 'selected' if sort == k }}>{{ label }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-6 col-lg-3 d-flex gap-2">
+                <button type="submit" class="btn btn-primary flex-grow-1"><i class="bi bi-funnel me-1"></i>Apply</button>
+                {% if filters %}<a href="{{ url_for('alerts') }}" class="btn btn-ghost" title="Clear all filters"><i class="bi bi-x-lg"></i></a>{% endif %}
+            </div>
+        </form>
+        {% if filters.technique or filters.assigned_to %}
+        <div class="mt-3 d-flex gap-2 flex-wrap small text-dim">Also filtering by:
+            {% if filters.technique %}<span class="chip chip-attack">technique {{ filters.technique }}</span>{% endif %}
+            {% if filters.assigned_to %}<span class="chip">assignee {{ users.get(filters.assigned_to|int, filters.assigned_to) }}</span>{% endif %}
         </div>
+        {% endif %}
     </div>
 </div>
 
-<style>
-    .hover-glow:hover {
-        box-shadow: 0 0 10px rgba(0, 212, 255, 0.4);
-        border-color: var(--accent-secondary) !important;
-    }
+<!-- table -->
+<form method="POST" action="{{ url_for('alerts_bulk') }}" id="bulkForm">
+    {{ csrf() }}
+    <input type="hidden" name="return_to" value="{{ request.full_path.rstrip('?') }}">
+    <div class="card">
+        {% if alerts %}
+        <div class="table-responsive">
+            <table class="table table-hover align-middle">
+                <thead><tr>
+                    <th style="width:44px"><input type="checkbox" class="form-check-input" id="selectAll" aria-label="Select all"></th>
+                    <th>Event time</th><th>Rule</th><th>Severity</th><th style="min-width:120px">Score</th><th>Host</th><th>ATT&amp;CK</th><th>Status</th><th>Assignee</th>
+                </tr></thead>
+                <tbody>
+                    {% for a in alerts %}
+                    <tr class="row-link" data-href="{{ url_for('alert_detail', alert_id=a.id) }}">
+                        <td><input type="checkbox" class="form-check-input row-check" name="alert_ids" value="{{ a.id }}" aria-label="Select alert {{ a.id }}"></td>
+                        <td class="ts">{{ a.timestamp|ts }}</td>
+                        <td style="max-width:340px"><div class="cell-title text-truncate">{{ a.rule_name }}</div>
+                            <div class="cell-sub">#{{ a.id }} · Event {{ 'N/A' if a.event_id == -1 else a.event_id }}{% if a.source_file %} · {{ a.source_file }}{% endif %}</div></td>
+                        <td>{{ sev(a.severity) }}</td>
+                        <td>{{ score_meter(a.score) }}</td>
+                        <td class="small">{{ a.computer }}</td>
+                        <td>{% if a.mitre_technique %}{{ technique(a.mitre_technique) }}{% elif a.mitre_tactic %}<span class="chip chip-tactic">{{ tactic_label(a.mitre_tactic) }}</span>{% else %}<span class="text-faint">—</span>{% endif %}</td>
+                        <td>{{ status(a.status) }}</td>
+                        <td class="small text-dim">{{ users.get(a.assigned_to, '—') if a.assigned_to else '—' }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <div class="card-footer d-flex justify-content-between align-items-center flex-wrap gap-2 py-3">
+            <span class="small text-dim">Showing {{ rank_start }}–{{ rank_start + alerts|length - 1 }} of {{ '{:,}'.format(total_count) }}</span>
+            {{ pagination(page, total_pages, 'alerts', base_args) }}
+            <span class="small text-dim d-flex align-items-center gap-2">Per page
+                <select class="form-select form-select-sm" style="width:auto" onchange="(u=>{u.searchParams.set('per_page',this.value);u.searchParams.delete('page');location=u})(new URL(location))">
+                    {% for n in (10, 25, 50, 100) %}<option {{ 'selected' if n == per_page }}>{{ n }}</option>{% endfor %}
+                </select></span>
+        </div>
+        {% else %}
+        {{ empty('search', 'No alerts match your filters', 'Try widening the date range or clearing some filters.') }}
+        {% endif %}
+    </div>
 
-    .pagination .page-link {
-        transition: var(--transition);
-    }
-
-    .pagination .page-link:hover {
-        background-color: var(--border-color);
-        color: var(--accent-primary);
-    }
-</style>
+    <div class="bulkbar" id="bulkbar" role="toolbar" aria-label="Bulk actions">
+        <strong id="bulkCount" class="small">0 selected</strong>
+        <select name="bulk_status" class="form-select form-select-sm" style="width:auto" aria-label="New status">
+            {% for key in ['in_progress', 'closed', 'false_positive', 'new'] %}<option value="{{ key }}">Mark as {{ status_labels[key]|lower }}</option>{% endfor %}
+        </select>
+        <button class="btn btn-primary btn-sm" type="submit">Apply</button>
+    </div>
+</form>
 {% endblock %}

@@ -11,7 +11,7 @@ BASE_DIR = Path(__file__).resolve().parent
 
 # App metadata
 APP_NAME = "CyberThreatX"
-APP_VERSION = "v1.1"
+APP_VERSION = "v1.2"
 APP_TITLE = f"{APP_NAME} {APP_VERSION}"
 
 # Runtime settings
