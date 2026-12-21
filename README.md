@@ -6,7 +6,8 @@
 
 **CyberThreatX** is a lightweight SOC-in-a-Box for real-time threat detection, log ingestion, alert correlation and analyst triage. It combines Sigma rules, MITRE ATT&CK mapping, explainable anomaly scoring and threat-intel enrichment behind a single Flask dashboard that works fully offline.
 
-<img width="1341" height="614" alt="image" src="https://github.com/user-attachments/assets/8f93c8ad-4e21-4e21-a266-075e7d89282a" />
+
+<img width="1389" height="868" alt="image" src="https://github.com/user-attachments/assets/7f1d97a2-f1cc-4d23-ac62-25e8b9695baf" />
 
 ---
 
