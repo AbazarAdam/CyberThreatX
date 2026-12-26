@@ -9,11 +9,11 @@ logsource:
   service: sysmon
 detection:
   selection:
-    EventID: 1
-    CommandLine|contains:
-    - 'QueryName: .top'
-    - 'QueryName: .xyz'
-    - 'QueryName: .pw'
+    EventID: 22
+    QueryName|endswith:
+    - '.top'
+    - '.xyz'
+    - '.pw'
   condition: selection
 level: medium
 tags:

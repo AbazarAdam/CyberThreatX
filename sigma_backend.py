@@ -8,6 +8,7 @@ import yaml
 import logging
 from typing import Callable, List, Tuple, Dict, Any
 import config
+from sigma_condition import compile_condition
 
 
 # Configure logging
@@ -17,6 +18,16 @@ logging.basicConfig(
     datefmt=config.LOG_DATEFMT
 )
 logger = logging.getLogger(__name__)
+
+
+# Windows event channels behind each Sigma "service"
+SERVICE_CHANNELS = {
+    'sysmon': ('microsoft-windows-sysmon/operational',),
+    'security': ('security',),
+    'system': ('system',),
+    'powershell': ('microsoft-windows-powershell/operational', 'powershellcore/operational'),
+    'bits-client': ('microsoft-windows-bits-client/operational',),
+}
 
 
 class SimpleSigmaBackend:
@@ -49,11 +60,29 @@ class SimpleSigmaBackend:
             condition = detection.get('condition', 'selection')
             
             # Build matcher
-            return self._build_matcher_from_detection(detection, condition, rule_title)
+            matcher = self._build_matcher_from_detection(detection, condition, rule_title)
+            service = (rule_dict.get('logsource') or {}).get('service')
+            return self._limit_to_service(matcher, service)
             
         except Exception as e:
             logger.error(f"Error compiling rule '{rule_title}': {str(e)}", exc_info=True)
             return lambda event: False
+    
+    @staticmethod
+    def _limit_to_service(matcher: Callable, service: Any) -> Callable:
+        """
+        Apply a rule only to the log it was written for. Event IDs are reused between logs: ID 3 is a
+        network connection in Sysmon but a new job in BITS. Events without a channel are still checked.
+        """
+        channels = SERVICE_CHANNELS.get(str(service or '').lower())
+        if not channels:
+            return matcher
+        
+        def limited(event: Dict[str, Any]) -> bool:
+            channel = str(event.get('Channel') or '').lower()
+            return (not channel or channel in channels) and matcher(event)
+        
+        return limited
     
     def _build_matcher_from_detection(self, detection: Dict, condition: str, rule_title: str) -> Callable:
         """
@@ -77,7 +106,9 @@ class SimpleSigmaBackend:
             # Build matcher for this selection
             selection_matchers[key] = self._build_selection_matcher(value)
         
-        # Build condition evaluator
+        # Parse the condition once, so a broken one is reported when the rule loads
+        evaluate = compile_condition(condition, selection_matchers)
+        
         def matcher(event: Dict[str, Any]) -> bool:
             """Evaluate the rule against an event."""
             try:
@@ -87,7 +118,7 @@ class SimpleSigmaBackend:
                     results[name] = sel_matcher(event)
                 
                 # Evaluate condition
-                return self._evaluate_condition(condition, results)
+                return evaluate(results)
                 
             except Exception as e:
                 logger.debug(f"Error evaluating rule '{rule_title}': {str(e)}")
@@ -314,59 +345,6 @@ class SimpleSigmaBackend:
             return current
 
         return None
-    
-    def _evaluate_condition(self, condition: str, results: Dict[str, bool]) -> bool:
-        """Evaluates a Sigma condition string against selection results.
-
-        Args:
-            condition: The condition string (e.g., "selection1 and not selection2").
-            results: Dictionary mapping selection names to boolean results.
-
-        Returns:
-            Boolean result of the condition evaluation.
-        """
-        condition = condition.lower().strip()
-        
-        # Simple selection name
-        if condition in results:
-            return results[condition]
-        
-        # Handle "not X"
-        if condition.startswith('not '):
-            inner = condition[4:].strip()
-            return not self._evaluate_condition(inner, results)
-        
-        # Handle "1 of X*" or "all of X" (Simplified)
-        if 'all of ' in condition:
-            prefix = condition.replace('all of ', '').strip().rstrip('*')
-            relevant = [v for k, v in results.items() if k.startswith(prefix)]
-            return all(relevant) if relevant else False
-            
-        if '1 of ' in condition:
-            prefix = condition.replace('1 of ', '').strip().rstrip('*')
-            relevant = [v for k, v in results.items() if k.startswith(prefix)]
-            return any(relevant) if relevant else False
-
-        # Handle "X and Y"
-        if ' and ' in condition:
-            parts = condition.split(' and ')
-            return all(self._evaluate_condition(p.strip(), results) for p in parts)
-        
-        # Handle "X or Y"
-        if ' or ' in condition:
-            parts = condition.split(' or ')
-            return any(self._evaluate_condition(p.strip(), results) for p in parts)
-        
-        # Handle parentheses
-        if '(' in condition:
-            # Very basic paren removal - real parser needed for complex ones
-            condition = condition.replace('(', '').replace(')', '')
-            return self._evaluate_condition(condition, results)
-        
-        if condition not in results:
-            logger.debug(f"Condition term '{condition}' not found in results: {list(results.keys())}")
-            
-        return results.get(condition, False)
 
 
 def compile_sigma_rules_from_files(rule_files: List[str]) -> List[Tuple[Dict, Callable]]:

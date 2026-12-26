@@ -9,7 +9,7 @@ logsource:
   service: null
 detection:
   selection_target:
-    TargetObject|contains: '\\Image File Execution Options\\'
+    TargetObject|contains: '\Image File Execution Options\'
   condition: selection_target
 level: medium
 tags:

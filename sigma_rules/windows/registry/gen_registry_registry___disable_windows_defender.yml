@@ -9,7 +9,7 @@ logsource:
   service: null
 detection:
   selection_target1:
-    TargetObject|contains: '\\Microsoft\\Windows Defender\\Real-Time Protection'
+    TargetObject|contains: '\Microsoft\Windows Defender\Real-Time Protection'
   selection_target2:
     TargetObject|contains: 'DisableRealtimeMonitoring'
   condition: all of selection_target*

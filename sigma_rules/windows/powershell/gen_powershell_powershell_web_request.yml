@@ -8,12 +8,16 @@ logsource:
   category: powershell
   service: null
 detection:
-  selection:
+  selection_shell:
+  - Image|endswith:
+    - '\powershell.exe'
+    - '\pwsh.exe'
+  - CommandLine|contains: 'powershell'
+  selection_keyword:
     CommandLine|contains:
-    - powershell.exe
     - Invoke-WebRequest
     - 'iwr '
-  condition: selection
+  condition: all of selection_*
 level: medium
 tags:
 - attack.generated

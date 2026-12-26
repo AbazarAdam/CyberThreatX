@@ -138,7 +138,8 @@ def scan_directory(db_path: str = config.DB_PATH, directory: str = '',
                    user_id: Optional[int] = None) -> Dict[str, Any]:
     directory = directory or get_watch_dir(db_path)
     files = list_log_files(directory)
-    return _start(files, db_path, rules_folder, force, user_id, f"Scan {os.path.basename(directory.rstrip('/\\')) or directory}")
+    folder_name = os.path.basename(directory.rstrip('/\\')) or directory
+    return _start(files, db_path, rules_folder, force, user_id, f"Scan {folder_name}")
 
 
 def scan_file(path: str, db_path: str = config.DB_PATH, rules_folder: str = config.SIGMA_RULES_DIR,

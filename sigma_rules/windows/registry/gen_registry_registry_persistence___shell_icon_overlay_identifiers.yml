@@ -9,7 +9,7 @@ logsource:
   service: null
 detection:
   selection_target:
-    TargetObject|contains: '\\Shell Icon Overlay Identifiers\\'
+    TargetObject|contains: '\Shell Icon Overlay Identifiers\'
   condition: selection_target
 level: medium
 tags:

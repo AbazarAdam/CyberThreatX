@@ -1,13 +1,16 @@
 # CyberThreatX v1.2
 
-[![Python 3.8+](https://img.shields.io/badge/python-3.8+-blue.svg)](https://www.python.org/downloads/)
+[![tests](https://github.com/AbazarAdam/CyberThreatX/actions/workflows/tests.yml/badge.svg)](https://github.com/AbazarAdam/CyberThreatX/actions/workflows/tests.yml)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![SOC-in-a-Box](https://img.shields.io/badge/Capability-SOC--in--a--Box-red.svg)]()
 
 **CyberThreatX** is a lightweight SOC-in-a-Box for real-time threat detection, log ingestion, alert correlation and analyst triage. It combines Sigma rules, MITRE ATT&CK mapping, explainable anomaly scoring and threat-intel enrichment behind a single Flask dashboard that works fully offline.
 
 
-<img width="1389" height="868" alt="image" src="https://github.com/user-attachments/assets/7f1d97a2-f1cc-4d23-ac62-25e8b9695baf" />
+![CyberThreatX dashboard analysing public sample Windows event logs](docs/images/dashboard.png)
+
+![MITRE ATT&CK coverage matrix](docs/images/attack-matrix.png)
 
 ---
 
@@ -15,7 +18,7 @@
 
 - 🔍 **Real-time monitoring** – watchdog-based monitoring of EVTX, JSON and CSV logs (recursive), plus optional syslog ingestion. The watched folder is **configurable from the web UI** and the watcher follows changes live.
 - 📥 **Ingest page** – drag-and-drop upload and one-click folder scans with live progress. Re-scans never create duplicate alerts (files are tracked by path, size and mtime; alerts are de-duplicated).
-- 📜 **Sigma integration** – native Sigma support with a custom Python backend; every bundled rule is mapped to a MITRE ATT&CK tactic/technique.
+- 📜 **Sigma integration** – 88 bundled rules on a custom Python backend, each mapped to a MITRE ATT&CK tactic or technique. Conditions support `and`, `or`, `not`, parentheses and `1 of` / `all of`; field modifiers are `contains`, `startswith`, `endswith` and `re`.
 - 🗺️ **MITRE ATT&CK matrix** – live coverage matrix, filter alerts by tactic or technique, correct ATT&CK links.
 - 🔗 **Real alert correlation** – event-time clustering producing incidents for *brute force*, *multi-stage attack chains* (≥ 2 tactics on one host) and *detection bursts*. Thresholds are tunable in Settings; incidents have a detail view and triage status.
 - 🧠 **Explainable anomaly score** – novelty (how rare is this rule+host), severity and off-hours/weekend factors.
@@ -122,12 +125,20 @@ python detect.py monitored_logs/test.evtx --db cyberthreatx.db
 - `correlation.py` – incident engine (brute force, attack chain, burst).
 - `mitre.py` – ATT&CK tactics/techniques catalogue and helpers.
 - `log_ingest.py`, `evtx_parser.py` – log parsing and normalisation.
-- `sigma_loader.py`, `sigma_backend.py` – rule loading, ATT&CK tag extraction, Sigma-to-Python backend.
+- `sigma_loader.py`, `sigma_backend.py`, `sigma_condition.py` – rule loading, ATT&CK tag extraction, Sigma-to-Python backend and condition parser.
 - `ml_engine.py` – explainable anomaly scoring.
 - `db.py` – schema, migrations and data access.
 - `threat_intel.py` – IOC extraction and OTX enrichment.
 - `templates/`, `static/` – UI (CSS design system, JS, vendored libraries and fonts).
 - `config.py` – configuration (copy from `config.example.py`).
+- `tests/` – automated tests, run in CI on every push.
+
+### Running the tests
+```bash
+pip install -r requirements-dev.txt
+python -m pytest
+```
+The tests use a temporary database and check that every bundled rule can fire and that ordinary activity stays quiet.
 
 ---
 

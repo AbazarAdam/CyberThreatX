@@ -9,7 +9,7 @@ logsource:
   service: null
 detection:
   selection_target1:
-    TargetObject|contains: '\\Microsoft\\Windows\\CurrentVersion\\Policies\\System'
+    TargetObject|contains: '\Microsoft\Windows\CurrentVersion\Policies\System'
   selection_target2:
     TargetObject|contains: 'EnableLUA'
   condition: all of selection_target*

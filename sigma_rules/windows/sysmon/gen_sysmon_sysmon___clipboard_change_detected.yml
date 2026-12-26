@@ -9,7 +9,7 @@ logsource:
   service: sysmon
 detection:
   selection:
-    EventID: 1
+    EventID: 24
   condition: selection
 level: medium
 tags:

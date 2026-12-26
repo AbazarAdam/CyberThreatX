@@ -35,3 +35,24 @@
 ### Changed
 - Database auto-migrates on start (new columns, `settings` and `processed_files` tables, indexes). No manual step required; no new dependencies.
 - `tqdm` is optional in `detect.py`.
+
+## Detection fixes (26 December 2026)
+
+Checked against 2,167 events from the public [EVTX-ATTACK-SAMPLES](https://github.com/sbousseaden/EVTX-ATTACK-SAMPLES) set. Rule matches fell from 1,174 to 361 because false alerts were removed; no genuine match was lost in that sample.
+
+### Fixed
+- Conditions mixing `and` with `all of` never matched, so "Disabling Windows Firewall" and "Taskkill Execution to Disable Security Software" could not fire. `not a and b` was also read as `not (a and b)`. Conditions now go through a real parser (`sigma_condition.py`).
+- "Clipboard Change Detected" fired on every process start (Sysmon event 1). It now uses event 24.
+- Rules now respect their log source, so the BITS rule no longer fires on Sysmon network events.
+- Nine PowerShell rules fired on any use of `powershell.exe`. They now also need the suspicious keyword.
+- Six registry rules contained doubled backslashes and could not match real paths.
+- The DNS, rare port and named pipe rules looked at the wrong event or field.
+- Three rules shared an ID with another rule, so the Rules page showed the wrong YAML.
+- `scanner.py` used syntax that needs Python 3.12, so the Docker image (Python 3.11) could not start.
+- When rules of equal severity match, the alert now uses one that names an ATT&CK technique.
+
+### Added
+- Automated tests, run by GitHub Actions on every push.
+
+### After updating
+Older false alerts stay in your database. Use **Settings → Detection Engine → Maintenance** to preview and flag them.

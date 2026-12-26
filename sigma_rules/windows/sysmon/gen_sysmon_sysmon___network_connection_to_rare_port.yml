@@ -9,11 +9,11 @@ logsource:
   service: sysmon
 detection:
   selection:
-    EventID: 1
-    CommandLine|contains:
-    - 'DestinationPort: 4444'
-    - 'DestinationPort: 8080'
-    - 'DestinationPort: 1337'
+    EventID: 3
+    DestinationPort:
+    - 4444
+    - 8080
+    - 1337
   condition: selection
 level: medium
 tags:

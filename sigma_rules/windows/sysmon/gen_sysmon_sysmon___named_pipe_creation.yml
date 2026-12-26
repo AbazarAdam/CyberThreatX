@@ -10,9 +10,9 @@ logsource:
 detection:
   selection:
     EventID: 17
-    CommandLine|contains:
-    - \pipe\psexec
-    - \pipe\lsass
+    PipeName|contains:
+    - '\psexec'
+    - '\lsass'
   condition: selection
 level: medium
 tags:

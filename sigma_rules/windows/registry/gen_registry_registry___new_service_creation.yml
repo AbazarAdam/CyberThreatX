@@ -9,7 +9,7 @@ logsource:
   service: null
 detection:
   selection_target1:
-    TargetObject|contains: '\\CurrentControlSet\\Services\\'
+    TargetObject|contains: '\CurrentControlSet\Services\'
   selection_target2:
     TargetObject|contains: 'ImagePath'
   condition: all of selection_target*

@@ -1,5 +1,5 @@
 title: Persistence via Windows Service Creation
-id: f3e2d1c0-b5a4-4310-9876-543210fedcba
+id: 01e47782-7c6b-400b-b6ac-674746249c00
 status: stable
 description: Detects the creation of a new Windows service using sc.exe, which can be used for persistence
 author: CyberThreatX

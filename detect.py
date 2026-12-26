@@ -93,9 +93,9 @@ def create_alert(event: Dict[str, Any], results: List[Dict[str, Any]], source_ty
     levels = [r['level'] for r in results]
     score = calculate_score(levels)
     
-    # Determine primary rule (highest severity)
+    # Determine primary rule (highest severity; on a tie, prefer one that names an ATT&CK technique)
     level_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1, "informational": 0}
-    primary_res = max(results, key=lambda r: level_rank.get(r['level'], 2))
+    primary_res = max(results, key=lambda r: (level_rank.get(r['level'], 2), bool(r.get('mitre_techniques'))))
     
     # Normalize event structure for standard alert storage
     norm = LogIngestor.normalize_event(event, source_type)
